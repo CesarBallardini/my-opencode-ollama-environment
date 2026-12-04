@@ -5,7 +5,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 import pytest
-from conftest import REPO, FakeContext, FakeMachine, FakeRunner, FakeUserEnv
+from conftest import WINDOWS11, FakeContext, FakeMachine, FakeRunner, FakeUserEnv
 
 import envsetup as es
 import install
@@ -84,17 +84,17 @@ def test_firewall_phase_elevates_when_needed(ctx: FakeContext, monkeypatch: pyte
     runner = FakeMachine()
     ctx.runner = runner
     ctx.skip = {'firewall'}
-    install.firewall_phase(ctx, REPO / 'install.config.json')
+    install.firewall_phase(ctx, WINDOWS11 / 'install.config.json')
     assert runner.scripts == []
     ctx.skip = set()
     ctx.dry_run = True
-    install.firewall_phase(ctx, REPO / 'install.config.json')
+    install.firewall_phase(ctx, WINDOWS11 / 'install.config.json')
     assert runner.rules == {}
     ctx.dry_run = False
     monkeypatch.setattr(es, 'is_admin', lambda: True)
-    install.firewall_phase(ctx, REPO / 'install.config.json')
+    install.firewall_phase(ctx, WINDOWS11 / 'install.config.json')
     assert set(runner.rules) == set(es.firewall_rules_for(ctx.config, ctx.paths))
-    install.firewall_phase(ctx, REPO / 'install.config.json')
+    install.firewall_phase(ctx, WINDOWS11 / 'install.config.json')
     runner.rules.clear()
     monkeypatch.setattr(es, 'is_admin', lambda: False)
     elevated: list[list[str]] = []
@@ -109,17 +109,17 @@ def test_firewall_phase_elevates_when_needed(ctx: FakeContext, monkeypatch: pyte
     monkeypatch.setattr(es, 'run_elevated', run_elevated)
     ctx.log_file = ctx.paths.home / 'x.log'
     assert not ctx.journal.has('firewall-rule', name='from the child')
-    install.firewall_phase(ctx, REPO / 'install.config.json')
-    assert elevated[0][1:4] == ['-I', str(REPO / 'install.py'), '--phase']
+    install.firewall_phase(ctx, WINDOWS11 / 'install.config.json')
+    assert elevated[0][1:4] == ['-I', str(WINDOWS11 / 'install.py'), '--phase']
     assert '--log-file' in elevated[0]
     assert ctx.journal.has('firewall-rule', name='from the child')
     runner.rules.clear()
     monkeypatch.setattr(es, 'run_elevated', lambda _args, _cwd: 5)
     with pytest.raises(RuntimeError, match='exited with code 5'):
-        install.firewall_phase(ctx, REPO / 'install.config.json')
+        install.firewall_phase(ctx, WINDOWS11 / 'install.config.json')
     monkeypatch.setattr(es, 'run_elevated', lambda _args, _cwd: 0)
     with pytest.raises(RuntimeError, match='still missing'):
-        install.firewall_phase(ctx, REPO / 'install.config.json')
+        install.firewall_phase(ctx, WINDOWS11 / 'install.config.json')
 
 
 @pytest.mark.usefixtures('quiet_machine')

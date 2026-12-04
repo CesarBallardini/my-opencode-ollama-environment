@@ -22,25 +22,25 @@ coverage.xml
 # Runtime state that the harnesses write next to the templates when run from
 # the clone; the installed copies live under ~/local-llm
 node_modules/
-local-llm/opencode/data/
-local-llm/opencode/cache/
-local-llm/opencode/state/
-local-llm/opencode/config/opencode/package.json
-local-llm/opencode/config/opencode/package-lock.json
-local-llm/opencode/config/opencode/bun.lock
-local-llm/opencode/bin/
-local-llm/claude/bin/
-local-llm/claude/config/.claude.json
-local-llm/claude/config/history.jsonl
-local-llm/claude/config/projects/
-local-llm/claude/config/sessions/
-local-llm/claude/config/session-env/
-local-llm/claude/config/shell-snapshots/
-local-llm/claude/config/backups/
+windows11/local-llm/opencode/data/
+windows11/local-llm/opencode/cache/
+windows11/local-llm/opencode/state/
+windows11/local-llm/opencode/config/opencode/package.json
+windows11/local-llm/opencode/config/opencode/package-lock.json
+windows11/local-llm/opencode/config/opencode/bun.lock
+windows11/local-llm/opencode/bin/
+windows11/local-llm/claude/bin/
+windows11/local-llm/claude/config/.claude.json
+windows11/local-llm/claude/config/history.jsonl
+windows11/local-llm/claude/config/projects/
+windows11/local-llm/claude/config/sessions/
+windows11/local-llm/claude/config/session-env/
+windows11/local-llm/claude/config/shell-snapshots/
+windows11/local-llm/claude/config/backups/
 
 # Generated once per machine by install.cmd, never templates
-local-llm/confidential-roots.txt
-local-llm/cloud-binaries.cmd
+windows11/local-llm/confidential-roots.txt
+windows11/local-llm/cloud-binaries.cmd
 
 # Editor swap files, which hold copies of whatever is being edited
 *.swp

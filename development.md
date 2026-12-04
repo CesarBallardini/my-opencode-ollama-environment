@@ -1,5 +1,10 @@
 # Development
 
+Each platform has its own folder with its programs, configuration, templates and guide; `windows11/` is the
+installer for a Windows 11 laptop. `shared/` holds the modules every platform imports
+(`shared/envsetup.py`, `shared/envtypes.py`). There is one tool environment, one `tests/` tree and one
+set of gates for all of them.
+
 The programs are Python 3.14, standard library only, and run through `uv` in isolated mode. The tests and
 the quality gates use the locked tool environment:
 
@@ -15,15 +20,15 @@ clone it runs in. Single pieces:
     uv run --frozen ruff check .
     uv run --frozen pyright
 
-`install.cmd --dry-run` and `verify.cmd` are the two commands that touch the real machine without
+`windows11/install.cmd --dry-run` and `windows11/verify.cmd` are the two commands that touch the real machine without
 changing it.
 
 ## Types
 
-`envtypes.py` holds the shared types. A name with the `Dto` suffix only carries data. `typing.Any` is banned
+`shared/envtypes.py` holds the shared types. A name with the `Dto` suffix only carries data. `typing.Any` is banned
 by ruff, and pyright runs in strict mode on the programs, so a JSON value is `JsonValue` until it has been
 validated into a DTO. To record a new kind of change, add it to `JournalKind` and `JournalEntryDto`, to the
-two tables next to `Journal`, and to the two `match` statements in `uninstall.py`; the type checkers and
+two tables next to `Journal`, and to the two `match` statements in `windows11/uninstall.py`; the type checkers and
 `tests/test_types.py` report whichever of these is missing. The tests stay in standard mode.
 
 ## Test layers
@@ -47,7 +52,7 @@ elevated. In an elevated console it creates and removes one throwaway firewall r
 Never run the end-to-end scripts on a laptop in daily use. They change the real user environment and
 the real firewall rules, and `ci-e2e.ps1` refuses to start when `local-llm:` rules already exist.
 
-The VM run needs a Windows 11 guest with a snapshot taken after steps 1 to 3 of the README. Inside the
+The VM run needs a Windows 11 guest with a snapshot taken after steps 1 to 3 of `windows11/README.md`. Inside the
 guest, restoring that snapshot between runs:
 
     powershell -ExecutionPolicy Bypass -File tests\e2e\vm-e2e.ps1 -Scenario fresh

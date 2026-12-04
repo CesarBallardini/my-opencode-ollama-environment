@@ -1,7 +1,11 @@
 line-length = 119
 target-version = "py314"
 
-# local-llm/ holds the files the installer copies to ~/local-llm, byte for
+# The modules import each other by bare name from these folders (see the
+# sys.path lines of the entry scripts), so isort treats them as first-party.
+src = [".", "shared", "windows11"]
+
+# Each local-llm/ holds the files the installer copies to ~/local-llm, byte for
 # byte; verify.cmd reports any difference between the two. egress_proxy.py is
 # therefore not reformatted here: a change to it is a change to the deployed
 # proxy and goes through --update-templates, not through a lint pass.

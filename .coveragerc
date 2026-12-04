@@ -10,7 +10,7 @@
 # The tests and the deployed template tree are not what is measured.
 omit =
     tests/*
-    local-llm/*
+    */local-llm/*
     .venv/*
 
 [report]

@@ -7,7 +7,7 @@ import re
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from conftest import PINNED, REPO, nested, raw_config
+from conftest import PINNED, REPO, WINDOWS11, nested, raw_config
 
 import envsetup as es
 import envtypes
@@ -20,14 +20,21 @@ if TYPE_CHECKING:
 
     from envtypes import JsonObject, JsonValue
 
-README = (REPO / 'README.md').read_text(encoding='utf-8')
-PLAN = (REPO / '2026-11-04-plan-repo-to-install.md').read_text(encoding='utf-8')
+README = (WINDOWS11 / 'README.md').read_text(encoding='utf-8')
+PLAN = (WINDOWS11 / '2026-11-04-plan-repo-to-install.md').read_text(encoding='utf-8')
 DEVELOPMENT = (REPO / 'development.md').read_text(encoding='utf-8')
 # What a backticked token must end in to count as a file: `typing.Any` and `--home` are not files.
 FILE_SUFFIXES = {'.py', '.cmd', '.ps1', '.yml', '.yaml', '.toml', '.json'}
 # The gates `make qa` is documented to run.
 QA_TOOLS = ('ruff', 'pyright', 'pyrefly', 'pytest', 'bandit', 'pip-audit', 'osv-scanner', 'gitleaks')
-PROGRAMS = {'install.py', 'verify.py', 'uninstall.py', 'ollama_pull.py', 'envsetup.py', 'envtypes.py'}
+PROGRAMS = {
+    'windows11/install.py',
+    'windows11/verify.py',
+    'windows11/uninstall.py',
+    'windows11/ollama_pull.py',
+    'shared/envsetup.py',
+    'shared/envtypes.py',
+}
 # Options the README does not need to teach: defaults, the elevated child and the log location.
 INTERNAL_OPTIONS = {'--help', '--config', '--secrets-file', '--phase', '--log-file'}
 
@@ -77,7 +84,7 @@ def test_the_python_version_is_the_same_everywhere() -> None:
     version = PINNED['tools']['python_for_proxy']
     assert (REPO / '.python-version').read_text(encoding='utf-8').startswith(version)
     for name in ('install.cmd', 'verify.cmd', 'uninstall.cmd', 'ollama-pull.cmd', 'local-llm/ensure-proxy.cmd'):
-        assert f'--python {version}' in (REPO / name).read_text(encoding='utf-8'), name
+        assert f'--python {version}' in (WINDOWS11 / name).read_text(encoding='utf-8'), name
     assert f'uv python install {version}' in README
 
 
@@ -138,7 +145,7 @@ def test_the_type_rules_in_the_development_guide_hold() -> None:
     assert '`Journal`' in DEVELOPMENT
     assert hasattr(es, 'Journal')
     assert 'two `match` statements' in DEVELOPMENT.replace('\n', ' ')
-    assert (REPO / 'uninstall.py').read_text(encoding='utf-8').count("match entry['kind']:") == 2
+    assert (WINDOWS11 / 'uninstall.py').read_text(encoding='utf-8').count("match entry['kind']:") == 2
     assert '`typing.Any` is banned' in DEVELOPMENT
     assert '"typing.Any"' in (REPO / 'ruff.toml').read_text(encoding='utf-8')
     assert 'strict mode on the programs' in DEVELOPMENT.replace('\n', ' ')

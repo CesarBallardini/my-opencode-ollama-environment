@@ -13,8 +13,13 @@ import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
 
+# -I keeps the script's own folder off sys.path: add it, and the shared modules next to it.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'shared'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import envsetup as es
+
+# The platform folder: this program, its configuration, templates and logs.
+HERE = Path(__file__).resolve().parent
 
 if TYPE_CHECKING:
     import logging
@@ -67,13 +72,13 @@ def pull_with_rule_lifted(runner: CommandRunner, exe: str, tags: list[str], log:
 def main(argv: list[str] | None = None) -> int:
     """Elevate when needed, then pull; the elevated window stays open on failure."""
     args = build_parser().parse_args(argv, namespace=PullArgsDto())
-    log_file = args.log_file or es.REPO / 'logs' / f'ollama-pull-{es.started_datetime_local_as_str()}.log'
+    log_file = args.log_file or HERE / 'logs' / f'ollama-pull-{es.started_datetime_local_as_str()}.log'
     log = es.setup_logging(log_file)
     paths = es.Paths(args.home)
     if not es.is_admin():
         log.info('starting an elevated window through UAC; progress is shown there and in %s', log_file)
         child = [
-            *es.python_args(es.REPO / 'ollama_pull.py'),
+            *es.python_args(HERE / 'ollama_pull.py'),
             *args.tags,
             '--home',
             str(args.home),
@@ -82,7 +87,7 @@ def main(argv: list[str] | None = None) -> int:
             '--elevated-child',
         ]
         try:
-            return es.run_elevated(child, es.REPO)
+            return es.run_elevated(child, HERE)
         except es.ElevationError as exc:
             log.error('ERROR %s', exc)
             return 1

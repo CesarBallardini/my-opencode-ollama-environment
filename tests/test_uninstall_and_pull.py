@@ -8,7 +8,7 @@ import sqlite3
 from pathlib import Path
 
 import pytest
-from conftest import FakeContext, FakeRunner, FakeUserEnv
+from conftest import WINDOWS11, FakeContext, FakeRunner, FakeUserEnv
 
 import envsetup as es
 import install
@@ -192,7 +192,7 @@ def test_remove_rules_inline_or_through_uac(ctx: FakeContext, monkeypatch: pytes
         '--home',
         'H',
         '--config',
-        str(es.REPO / 'install.config.json'),
+        str(WINDOWS11 / 'install.config.json'),
         '--log-file',
         'L',
     ]
@@ -270,7 +270,7 @@ def test_ollama_pull_main(
     monkeypatch.setattr(es, 'run_elevated', lambda child, _cwd: elevated.append(child) or 0)
     assert ollama_pull.main(args) == 0
     assert elevated[0][2:] == [
-        str(es.REPO / 'ollama_pull.py'),
+        str(WINDOWS11 / 'ollama_pull.py'),
         'x:tag',
         '--home',
         str(ctx.paths.home),

@@ -10,7 +10,7 @@ from email.message import Message
 from typing import TYPE_CHECKING
 
 import pytest
-from conftest import REPO, FakeContext, FakeRunner, FakeUserEnv
+from conftest import WINDOWS11, FakeContext, FakeRunner, FakeUserEnv
 
 import envsetup as es
 import install
@@ -75,7 +75,7 @@ def test_check_models(ctx: FakeContext, monkeypatch: pytest.MonkeyPatch) -> None
     ctx.runner.answer(lambda args: args[-2] == '--modelfile', 'FROM qwen3-coder:30b\nPARAMETER num_ctx 1\n')
     outcomes = verify.check_models(ctx)
     assert statuses(outcomes) == ['PASS', 'WARN']
-    modelfile = (REPO / 'local-llm' / 'qwen3-coder-32k.Modelfile').read_text(encoding='utf-8')
+    modelfile = (WINDOWS11 / 'local-llm' / 'qwen3-coder-32k.Modelfile').read_text(encoding='utf-8')
     ctx.runner.handlers.pop()
     ctx.runner.answer(lambda args: args[-2] == '--modelfile', modelfile)
     assert statuses(verify.check_models(ctx)) == ['PASS']

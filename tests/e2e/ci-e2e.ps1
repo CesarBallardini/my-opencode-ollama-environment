@@ -31,9 +31,9 @@ if (-not (Test-Elevated)) {
 
 New-Item -ItemType Directory -Force $LogDir | Out-Null
 if (Test-Path $HomeDir) { Remove-Item -Recurse -Force $HomeDir }
-$install = Join-Path $Repo 'install.cmd'
-$verify = Join-Path $Repo 'verify.cmd'
-$uninstall = Join-Path $Repo 'uninstall.cmd'
+$install = Join-Path $Repo 'windows11\install.cmd'
+$verify = Join-Path $Repo 'windows11\verify.cmd'
+$uninstall = Join-Path $Repo 'windows11\uninstall.cmd'
 $journal = Join-Path $HomeDir 'AppData\Local\my-opencode-ollama-environment\install-journal.json'
 $homeArgs = @('--home', $HomeDir)
 $skipArgs = @('--skip', 'ollama,models')

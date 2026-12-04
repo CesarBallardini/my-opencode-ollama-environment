@@ -340,6 +340,11 @@ model; uninstall; troubleshooting (the failures most likely on a fresh laptop).
 
 ## 5. Repository layout
 
+The tree below is the layout of 2026-11-04. Since 2026-12-04 the repository has a folder per platform:
+everything listed here except the tool environment, the gates, `tests/`, `development.md` and `LICENSE`
+lives in `windows11/`, `envsetup.py` and `envtypes.py` live in `shared/`, and the root `README.md` is a
+short index of the platform folders.
+
 ```text
 my-opencode-ollama-environment/
   README.md                          the step-by-step path (Phase 3; Appendix A was its draft)

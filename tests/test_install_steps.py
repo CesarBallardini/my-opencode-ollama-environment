@@ -8,7 +8,7 @@ import zipfile
 from typing import TYPE_CHECKING
 
 import pytest
-from conftest import REPO, FakeContext, fake_download
+from conftest import WINDOWS11, FakeContext, fake_download
 
 import envsetup as es
 import install
@@ -43,7 +43,7 @@ def test_local_llm_step_leaves_edited_files_unless_asked(ctx: FakeContext) -> No
     pending = install.check_local_llm(ctx)
     assert pending == ['overwrite egress-denylist.txt (--update-templates)']
     install.do_local_llm(ctx)
-    assert not es.files_differ(REPO / 'local-llm' / 'egress-denylist.txt', edited)
+    assert not es.files_differ(WINDOWS11 / 'local-llm' / 'egress-denylist.txt', edited)
     assert ctx.paths.confidential_roots.read_bytes() == b'D:\\secret\r\n'
 
 
@@ -267,7 +267,7 @@ def test_models_do_pulls_and_creates(ctx: FakeContext, monkeypatch: pytest.Monke
     install.do_models(ctx)
     commands = [call[1:] for call in ctx.runner.calls if call[0] == exe]
     assert ['pull', 'qwen3-coder:30b'] in commands
-    assert ['create', 'qwen3-coder-32k', '-f', str(REPO / 'local-llm' / 'qwen3-coder-32k.Modelfile')] in commands
+    assert ['create', 'qwen3-coder-32k', '-f', str(WINDOWS11 / 'local-llm' / 'qwen3-coder-32k.Modelfile')] in commands
     assert any(call[0] == 'robocopy' for call in ctx.runner.calls)
     assert [entry['tag'] for entry in ctx.journal.entries if entry['kind'] == 'model'] == [
         'copied:latest',
@@ -353,8 +353,8 @@ def test_selected_and_parse_names(ctx: FakeContext) -> None:
 def test_confidential_roots_text_and_cloud_text() -> None:
     assert install.confidential_roots_text(['C:\\a']).endswith('C:\\a\r\n')
     assert install.cloud_binaries_text({'x': None}).endswith('@set "X_CLOUD_EXE="\r\n')
-    assert isinstance(install.read_json(REPO / 'install.config.json'), dict)
-    assert install.read_json(REPO / 'missing.json') is None
+    assert isinstance(install.read_json(WINDOWS11 / 'install.config.json'), dict)
+    assert install.read_json(WINDOWS11 / 'missing.json') is None
 
 
 def test_config_fixture_is_fresh(config: InstallConfigDto) -> None:
