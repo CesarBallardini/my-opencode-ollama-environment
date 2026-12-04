@@ -12,7 +12,7 @@ license-files = ["LICENSE"]
 dependencies = []
 
 [tool.uv]
-# Scripts at the repository root, not a package: `uv sync` installs the tool
+# Scripts in the platform folders and shared/, not a package: `uv sync` installs the tool
 # groups and nothing else.
 package = false
 

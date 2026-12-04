@@ -24,9 +24,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeIs
 
+# -I keeps the script's own folder off sys.path: add it, and the shared modules next to it.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'shared'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import envsetup as es
 import verify
+
+# The platform folder: this program, its configuration, templates and logs.
+HERE = Path(__file__).resolve().parent
 
 if TYPE_CHECKING:
     import logging
@@ -781,7 +786,7 @@ def firewall_phase(ctx: es.Context, config_path: Path) -> None:
 def build_parser() -> argparse.ArgumentParser:
     """The command line of install.py (plan, section 2.5)."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--config', type=Path, default=es.REPO / 'install.config.json')
+    parser.add_argument('--config', type=Path, default=HERE / 'install.config.json')
     parser.add_argument('--home', type=Path, default=Path(os.environ.get('USERPROFILE', Path.home())))
     parser.add_argument('--secrets-file', type=Path)
     parser.add_argument('--dry-run', action='store_true')
@@ -818,7 +823,7 @@ def parse_names(value: str) -> set[StepName]:
 def build_context(args: InstallArgsDto, log: logging.Logger, log_file: Path) -> es.Context:
     """The Context for the parsed command line."""
     return es.Context(
-        repo=es.REPO,
+        repo=HERE,
         paths=es.Paths(args.home),
         config=es.load_config(args.config),
         log=log,
@@ -838,7 +843,7 @@ def build_context(args: InstallArgsDto, log: logging.Logger, log_file: Path) -> 
 def main(argv: list[str] | None = None) -> int:
     """Run the selected phase; 0 on success, 1 on any error (details in the log file)."""
     args = parse_args(argv)
-    log_file = args.log_file or es.REPO / 'logs' / f'install-{es.started_datetime_local_as_str()}.log'
+    log_file = args.log_file or HERE / 'logs' / f'install-{es.started_datetime_local_as_str()}.log'
     log = es.setup_logging(log_file)
     try:
         ctx = build_context(args, log, log_file)

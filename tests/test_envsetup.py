@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import pytest
-from conftest import PINNED, REPO, FakeRunner, FakeUserEnv, nested, raw_config
+from conftest import PINNED, REPO, WINDOWS11, FakeRunner, FakeUserEnv, nested, raw_config
 
 import envsetup as es
 
@@ -88,11 +88,11 @@ def test_read_secrets(tmp_path: Path) -> None:
 
 
 def test_secrets_example_parses() -> None:
-    assert es.read_secrets(REPO / 'secrets.env.example') == {'ANTHROPIC_API_KEY': ''}
+    assert es.read_secrets(WINDOWS11 / 'secrets.env.example') == {'ANTHROPIC_API_KEY': ''}
 
 
 def test_bashrc_block_is_idempotent() -> None:
-    block = (REPO / 'home' / 'bashrc.local-llm').read_text(encoding='utf-8')
+    block = (WINDOWS11 / 'home' / 'bashrc.local-llm').read_text(encoding='utf-8')
     original = "export FOO=1\nalias ll='ls -l'\n"
     assert es.block_state(original, block) == 'absent'
     once = es.block_apply(original, block)
@@ -146,7 +146,7 @@ def test_sha256_and_files_differ(tmp_path: Path) -> None:
 
 
 def test_template_files() -> None:
-    files = {path.as_posix() for path in es.template_files(REPO)}
+    files = {path.as_posix() for path in es.template_files(WINDOWS11)}
     assert 'egress_proxy.py' in files
     assert 'egress-denylist.txt' in files
     assert 'bin/opencode.cmd' in files
@@ -157,7 +157,7 @@ def test_template_files() -> None:
 
 
 def test_denylist_parses_with_the_proxy_loader() -> None:
-    spec = importlib.util.spec_from_file_location('repo_egress_proxy', REPO / 'local-llm' / 'egress_proxy.py')
+    spec = importlib.util.spec_from_file_location('repo_egress_proxy', WINDOWS11 / 'local-llm' / 'egress_proxy.py')
     assert spec is not None
     assert spec.loader is not None
     module = importlib.util.module_from_spec(spec)
@@ -392,7 +392,7 @@ def test_misc_helpers(tmp_path: Path) -> None:
     log = es.setup_logging(tmp_path / 'logs' / 'a.log')
     log.info('line')
     assert 'line' in (tmp_path / 'logs' / 'a.log').read_text(encoding='utf-8')
-    context = es.Context(REPO, es.Paths(tmp_path), PINNED, log, FakeRunner(), FakeUserEnv())
+    context = es.Context(WINDOWS11, es.Paths(tmp_path), PINNED, log, FakeRunner(), FakeUserEnv())
     assert context.secrets_path == tmp_path / '.secrets' / es.SECRETS_DIR_NAME / 'secrets.env'
     context.secrets_file = tmp_path / 's.env'
     assert context.secrets_path == tmp_path / 's.env'

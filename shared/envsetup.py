@@ -1,9 +1,9 @@
-"""Shared code for install.py, verify.py, uninstall.py and ollama_pull.py.
+"""Shared code for the programs of every platform folder (install.py, verify.py, uninstall.py, ...).
 
 Windows only, standard library only. The entry scripts run through
 ``uv run --no-project --python 3.14 python -I <script>``; because ``-I`` keeps the script
-directory off ``sys.path``, each entry script inserts its own directory before importing this
-module.
+directory off ``sys.path``, each entry script inserts its own directory and the ``shared``
+directory next to it before importing this module.
 """
 
 from __future__ import annotations
@@ -26,13 +26,14 @@ import urllib.request
 import winreg
 from dataclasses import dataclass, field
 from datetime import datetime
-from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Generic, TypeVar, cast
 
 from envtypes import CommandRunner, HarnessBinaryDto, StepName, UserEnvironment
 
 if TYPE_CHECKING:
+    from pathlib import Path
+
     from envtypes import (
         AppSettingsState,
         BlockState,
@@ -46,7 +47,6 @@ if TYPE_CHECKING:
         JsonValue,
     )
 
-REPO = Path(__file__).resolve().parent
 SECRETS_DIR_NAME = 'my-opencode-ollama-environment'
 STATE_DIR_NAME = 'my-opencode-ollama-environment'
 JOURNAL_FILE_NAME = 'install-journal.json'
@@ -1222,6 +1222,7 @@ UserEnvT_co = TypeVar('UserEnvT_co', bound=UserEnvironment, covariant=True, defa
 class Context(Generic[RunnerT_co, UserEnvT_co]):
     """Everything a step or a check needs: locations, configuration, log, command runners and options."""
 
+    # The platform folder of the running program: its configuration, templates and scripts.
     repo: Path
     paths: Paths
     config: InstallConfigDto

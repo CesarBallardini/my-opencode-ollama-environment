@@ -1,4 +1,4 @@
-"""pytest configuration: make the repository root importable and provide the fakes.
+"""pytest configuration: make the programs and the shared modules importable and provide the fakes.
 
 Three levels of fake. FakeRunner answers from registered handlers and records what was asked.
 FakeMachine keeps the state the real commands would change (winget packages, uv pythons, model
@@ -25,7 +25,8 @@ from typing import TYPE_CHECKING, TypedDict, TypeVar
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'shared'))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'windows11'))
 import envsetup as es
 import install
 
@@ -33,7 +34,9 @@ if TYPE_CHECKING:
     from envtypes import FirewallRuleDto, InstallConfigDto, JsonObject, JsonValue
 
 REPO = Path(__file__).resolve().parent.parent
-PINNED = es.load_config(REPO / 'install.config.json')
+# The Windows 11 programs, their configuration and templates.
+WINDOWS11 = REPO / 'windows11'
+PINNED = es.load_config(WINDOWS11 / 'install.config.json')
 Matcher = Callable[[list[str]], bool]
 Downloader = Callable[[str, Path, str, logging.Logger], None]
 # winget package id -> the command it puts on PATH, for the cloud harnesses.
@@ -296,7 +299,7 @@ def create_app_db(path: Path, auto_update_enabled: int, airplane_mode: int) -> N
 
 def raw_config() -> JsonObject:
     """install.config.json as plain JSON, for the tests that break it on purpose."""
-    value: JsonValue = json.loads((REPO / 'install.config.json').read_text(encoding='utf-8'))
+    value: JsonValue = json.loads((WINDOWS11 / 'install.config.json').read_text(encoding='utf-8'))
     assert isinstance(value, dict)
     return value
 
@@ -329,13 +332,13 @@ def snapshot(ctx: FakeContext) -> MachineSnapshotDto:
 
 @pytest.fixture
 def config() -> InstallConfigDto:
-    return es.load_config(REPO / 'install.config.json')
+    return es.load_config(WINDOWS11 / 'install.config.json')
 
 
 @pytest.fixture
 def ctx(tmp_path: Path, config: InstallConfigDto) -> FakeContext:
     return FakeContext(
-        repo=REPO,
+        repo=WINDOWS11,
         paths=es.Paths(tmp_path / 'home'),
         config=config,
         log=logging.getLogger('test'),
@@ -350,7 +353,12 @@ def machine(tmp_path: Path, config: InstallConfigDto, monkeypatch: pytest.Monkey
     paths = es.Paths(tmp_path / 'home')
     runner = FakeMachine(paths=paths)
     ctx = FakeContext(
-        repo=REPO, paths=paths, config=config, log=logging.getLogger('test'), runner=runner, user_env=FakeUserEnv()
+        repo=WINDOWS11,
+        paths=paths,
+        config=config,
+        log=logging.getLogger('test'),
+        runner=runner,
+        user_env=FakeUserEnv(),
     )
     ctx.user_env.values['Path'] = r'C:\One'
     create_app_db(ctx.paths.app_db, auto_update_enabled=1, airplane_mode=0)

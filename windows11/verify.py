@@ -25,9 +25,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
+# -I keeps the script's own folder off sys.path: add it, and the shared modules next to it.
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'shared'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import envsetup as es
 from envtypes import ProxyProbeDto
+
+# The platform folder: this program, its configuration, templates and logs.
+HERE = Path(__file__).resolve().parent
 
 if TYPE_CHECKING:
     from collections.abc import Callable
@@ -479,7 +484,7 @@ def run_checks(ctx: es.Context) -> int:
 def build_parser() -> argparse.ArgumentParser:
     """The command line of verify.py."""
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument('--config', type=Path, default=es.REPO / 'install.config.json')
+    parser.add_argument('--config', type=Path, default=HERE / 'install.config.json')
     parser.add_argument('--home', type=Path, default=Path(os.environ.get('USERPROFILE', Path.home())))
     parser.add_argument('--secrets-file', type=Path)
     parser.add_argument('--log-file', type=Path)
@@ -496,7 +501,7 @@ def main(argv: list[str] | None = None) -> int:
         log.error('ERROR %s', exc)
         return 1
     ctx = es.Context(
-        repo=es.REPO,
+        repo=HERE,
         paths=es.Paths(args.home),
         config=config,
         log=log,

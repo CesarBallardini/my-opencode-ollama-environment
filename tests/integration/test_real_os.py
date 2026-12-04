@@ -19,7 +19,7 @@ import winreg
 from typing import TYPE_CHECKING
 
 import pytest
-from conftest import PINNED, REPO, FakeContext
+from conftest import PINNED, REPO, WINDOWS11, FakeContext
 
 import envsetup as es
 import install
@@ -129,7 +129,7 @@ def test_acl_round_trip_restricts_a_broadly_readable_file(runner: es.Runner, tmp
 
 def test_the_egress_proxy_template_refuses_a_denied_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     for name in ('egress_proxy.py', 'egress-denylist.txt'):
-        shutil.copy2(REPO / 'local-llm' / name, tmp_path / name)
+        shutil.copy2(WINDOWS11 / 'local-llm' / name, tmp_path / name)
     port = free_port()
     # The template under test, run by this interpreter on a free port; no shell, no user input.
     child = subprocess.Popen(  # nosec B603  # noqa: S603
@@ -160,7 +160,7 @@ def test_stopping_the_proxy_started_through_uv_frees_its_port_and_directory(runn
     home = tmp_path / 'local-llm'
     home.mkdir()
     for name in ('egress_proxy.py', 'egress-denylist.txt'):
-        shutil.copy2(REPO / 'local-llm' / name, home / name)
+        shutil.copy2(WINDOWS11 / 'local-llm' / name, home / name)
     port = free_port()
     uv = shutil.which('uv')
     assert uv is not None
@@ -189,7 +189,7 @@ def test_stopping_the_proxy_started_through_uv_frees_its_port_and_directory(runn
 def test_the_cmd_wrappers_start_their_program(wrapper: str) -> None:
     # The repository's own batch files, run by cmd with --help; no user input reaches them.
     completed = subprocess.run(  # nosec B603 B607  # noqa: S603
-        ['cmd', '/c', str(REPO / wrapper), '--help'],  # noqa: S607
+        ['cmd', '/c', str(WINDOWS11 / wrapper), '--help'],  # noqa: S607
         capture_output=True,
         text=True,
         encoding='utf-8',
@@ -215,7 +215,7 @@ def test_the_end_to_end_scripts_parse_and_stay_ascii(runner: es.Runner, script: 
 
 
 def test_uv_finds_the_pinned_python(ctx: FakeContext) -> None:
-    real = es.Context(REPO, ctx.paths, ctx.config, LOG, es.Runner(LOG), ctx.user_env)
+    real = es.Context(WINDOWS11, ctx.paths, ctx.config, LOG, es.Runner(LOG), ctx.user_env)
     assert shutil.which('uv') is not None
     assert install.check_python(real) == []
     assert verify.check_uv_python(real)[0].status == 'PASS'

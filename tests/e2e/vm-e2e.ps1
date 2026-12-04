@@ -22,7 +22,7 @@ Each scenario expects a clean guest. On the host, between runs:
   VBoxManage snapshot "win11-e2e" restore "clean"
   VBoxManage startvm "win11-e2e"
 
-Make that snapshot once, after README steps 1 to 3 (winget, Git, uv, the clone) and before any
+Make that snapshot once, after steps 1 to 3 of windows11/README.md (winget, Git, uv, the clone) and before any
 install. Run the fresh scenario twice, once from a plain console and once from an elevated one. The
 plain console shows one UAC prompt for the install and one for the uninstall, and someone has to
 accept them; the elevated console shows none. The second install must show no prompt at all.
@@ -122,12 +122,12 @@ function Get-StateDifferences($Before, $After, [string[]]$Tolerated) {
 Write-Host "scenario: $Scenario; elevated: $(Test-Elevated); model: $Model"
 if (Test-Path $WorkDir) { Remove-Item -Recurse -Force $WorkDir }
 New-Item -ItemType Directory -Force $WorkDir | Out-Null
-$install = Join-Path $Repo 'install.cmd'
-$verify = Join-Path $Repo 'verify.cmd'
-$uninstall = Join-Path $Repo 'uninstall.cmd'
+$install = Join-Path $Repo 'windows11\install.cmd'
+$verify = Join-Path $Repo 'windows11\verify.cmd'
+$uninstall = Join-Path $Repo 'windows11\uninstall.cmd'
 
 Step 'the configuration: a small model, and the cloud harnesses for the preexisting scenario'
-$config = Get-Content -Raw (Join-Path $Repo 'install.config.json') | ConvertFrom-Json
+$config = Get-Content -Raw (Join-Path $Repo 'windows11\install.config.json') | ConvertFrom-Json
 $config.models.pull = @($Model)
 $config.models.create = [pscustomobject]@{}
 $config.minimum_free_gb = 5
