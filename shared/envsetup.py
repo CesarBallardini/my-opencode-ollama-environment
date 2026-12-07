@@ -68,7 +68,8 @@ JOURNAL_VERSION = 1
 BASHRC_BEGIN = '# >>> local-llm >>>'
 BASHRC_END = '# <<< local-llm <<<'
 WRAPPERS_PATH_ENTRY = r'%USERPROFILE%\local-llm\bin'
-OLLAMA_API = 'http://127.0.0.1:11434'
+OLLAMA_PORT = 11434
+OLLAMA_API = f'http://127.0.0.1:{OLLAMA_PORT}'
 PROXY_PORT = 8899
 USER_AGENT = 'my-opencode-ollama-environment installer'
 TEMPLATE_SOURCE_SUFFIX = '.template'
@@ -1698,6 +1699,39 @@ def journal_outcome(path: Path) -> OutcomeDto:
     counts = Counter(entry['kind'] for entry in journal.entries)
     summary = ', '.join(f'{count} {kind}' for kind, count in sorted(counts.items()))
     return OutcomeDto('PASS', 'install journal', f'{len(journal.entries)} entries in {path} ({summary})')
+
+
+def firewall_outcomes(runner: CommandRunner, rules: dict[str, Path]) -> list[OutcomeDto]:
+    """Every outbound block rule of rules (display name -> program) exists and matches."""
+    results: list[OutcomeDto] = []
+    for name, program in rules.items():
+        rule = firewall_rule(runner, name)
+        if rule is None:
+            results.append(OutcomeDto('FAIL', 'firewall', f"'{name}' missing"))
+        elif not rule_matches(rule, program):
+            results.append(OutcomeDto('WARN', 'firewall', f"'{name}' differs: {rule}"))
+        else:
+            results.append(OutcomeDto('PASS', 'firewall', f"'{name}' blocks {program}"))
+    return results
+
+
+def wrapper_outcomes(wrappers_bin: Path) -> list[OutcomeDto]:
+    """`opencode` and `claude` resolve to the wrappers in wrappers_bin before anything else on PATH."""
+    results: list[OutcomeDto] = []
+    for command in ('opencode', 'claude'):
+        found = shutil.which(command)
+        inside = found is not None and os.path.normcase(str(Path(found).parent)) == os.path.normcase(str(wrappers_bin))
+        if inside:
+            results.append(OutcomeDto('PASS', f'{command} wrapper', found or ''))
+        else:
+            results.append(
+                OutcomeDto(
+                    'WARN',
+                    f'{command} wrapper',
+                    f'resolves to {found or "nothing"}; a machine-wide PATH entry or a new console may be needed',
+                )
+            )
+    return results
 
 
 # ----------------------------------------------------------------------------- shared context

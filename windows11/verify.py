@@ -44,7 +44,7 @@ if TYPE_CHECKING:
 PROXY_START_SECONDS = 30
 PROXY_STOP_SECONDS = 10
 VERSION_TIMEOUT_SECONDS = 120
-OLLAMA_PORT = 11434
+OLLAMA_PORT = es.OLLAMA_PORT
 
 
 class VerifyArgsDto(argparse.Namespace):
@@ -222,16 +222,7 @@ def check_local_llm_files(ctx: es.Context) -> list[OutcomeDto]:
 
 def check_firewall(ctx: es.Context) -> list[OutcomeDto]:
     """Every configured outbound block rule exists and matches."""
-    results: list[OutcomeDto] = []
-    for name, program in es.firewall_rules_for(ctx.config, ctx.paths).items():
-        rule = es.firewall_rule(ctx.runner, name)
-        if rule is None:
-            results.append(OutcomeDto('FAIL', 'firewall', f"'{name}' missing"))
-        elif not es.rule_matches(rule, program):
-            results.append(OutcomeDto('WARN', 'firewall', f"'{name}' differs: {rule}"))
-        else:
-            results.append(OutcomeDto('PASS', 'firewall', f"'{name}' blocks {program}"))
-    return results
+    return es.firewall_outcomes(ctx.runner, es.firewall_rules_for(ctx.config, ctx.paths))
 
 
 def start_proxy(ctx: es.Context, proxy: Path, uv: str) -> subprocess.Popen[bytes]:
@@ -322,21 +313,7 @@ def check_path_and_wrappers(ctx: es.Context) -> list[OutcomeDto]:
             )
         else:
             results.append(OutcomeDto('PASS', 'user Path', f'{es.WRAPPERS_PATH_ENTRY} first'))
-        for command in ('opencode', 'claude'):
-            found = shutil.which(command)
-            inside = found is not None and os.path.normcase(str(Path(found).parent)) == os.path.normcase(
-                str(ctx.paths.wrappers_bin)
-            )
-            if inside:
-                results.append(OutcomeDto('PASS', f'{command} wrapper', found or ''))
-            else:
-                results.append(
-                    OutcomeDto(
-                        'WARN',
-                        f'{command} wrapper',
-                        f'resolves to {found or "nothing"}; a machine-wide PATH entry or a new console may be needed',
-                    )
-                )
+        results += es.wrapper_outcomes(ctx.paths.wrappers_bin)
     if shell['bashrc_aliases']:
         block = (ctx.repo / 'home' / 'bashrc.local-llm').read_text(encoding='utf-8')
         text = ctx.paths.bashrc.read_text(encoding='utf-8') if ctx.paths.bashrc.exists() else ''
