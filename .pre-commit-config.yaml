@@ -53,7 +53,9 @@ repos:
       - id: markdown-link-check
         # An explicit version: with none, nodeenv takes the newest entry in Node's index, and a 27.0.0 alpha crashes it.
         language_version: 24.22.2
-        args: [-q]
+        # Badge images are skipped: shields.io renders the site badge by probing the site, which can take longer
+        # than the timeout. The link each badge points to is still checked.
+        args: [-q, -c, .markdown-link-check.json]
 
   - repo: local
     hooks:
