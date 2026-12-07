@@ -15,9 +15,27 @@ the first unticked step. Each step can be finished and checked on its own; tick 
      `.coveragerc`, pre-commit, and `.gitattributes` (`-text`). bandit takes the bare name `machine`,
      because a path with a slash does not match on Windows.
    - ruff, ruff format and bandit are clean, and the 175 tests pass.
-   - pyright and pyrefly each report one error: `import server_verify` in `server_install.main`. Step 2
+   - pyright and pyrefly each report one error: `import server_verify` in `server_install.main`. Step 3
      clears it.
-2. [ ] **Write `windows_server/server_verify.py`** with `run_checks(ctx, scope) -> int`.
+2. [ ] **Protect `machine_root` itself, and check the folders above it, in `server_install.py`.** Found on
+   2026-12-07 on the target server: the root inherits `BUILTIN\Users:(OI)(CI)(F)` from
+   `E:\projects\production`. Full control of the root lets any user rename a protected folder inside it (say
+   `proxy`), create their own in its place, and have the LocalService services run it. The guide
+   `docs/host-manual-install.md` already does all of this by hand.
+   - `es.ACL_WRITE_MASK` now includes FILE_DELETE_CHILD (`0x40`). Done.
+   - `es.acl_writer_sids` ignores inherit-only entries (`CREATOR OWNER` on `(IO)`).
+   - `do_directories` gives the root an ACL of its own: SYSTEM and Administrators `(OI)(CI)F`, and Users and
+     LocalService `RX` on the root alone. `check_directories` reports any other writer of the root.
+   - A root that existed before the install gets its previous ACL recorded, as SDDL, in a new journal kind
+     `acl`, and the uninstaller puts it back. Follow the four steps of "Recording a new kind of change" in
+     `CLAUDE.md`.
+   - Preflight: every folder above the root, the drive included, grants write, delete or delete-child rights
+     to SYSTEM, Administrators and TrustedInstaller only. On the target server, `E:\projects` and
+     `E:\projects\production` give `BUILTIN\Users` inherited full control, and that risk is accepted (S10):
+     report it as a WARN that points to section 17 of `docs/host-manual-install.md`, not as a stop.
+     `server_verify.py` reports the same WARN.
+   - Update sections 3, 4.3, 5 and 8 of this plan.
+3. [ ] **Write `windows_server/server_verify.py`** with `run_checks(ctx, scope) -> int`.
    `server_install.main` already imports it, so the installer cannot finish a real run without it.
    - Machine checks: the two services exist, run, and run as LocalService; the Ollama version and its
      loopback-only listener; the ACLs of section 3; `server.json`; the models; the firewall rules; Group
@@ -25,26 +43,26 @@ the first unticked step. Each step can be finished and checked on its own; tick 
    - User checks: the templates, `machine-root.cmd`, the wrappers, the Path entry, `.bashrc`, the user
      journal.
    - Report through `es.report_outcomes`.
-3. [ ] **Write `windows_server/server_uninstall.py`**, modelled on `windows11/uninstall.py`. It reuses the
+4. [ ] **Write `windows_server/server_uninstall.py`**, modelled on `windows11/uninstall.py`. It reuses the
    shared `es.revert_*` functions for the kinds of section 5.
    - The machine scope first lists the `local-llm` folders it finds under `C:\Users`.
    - It keeps `data` when `--keep-models` is given.
    - At the end it removes the `state` directory and the empty parents of `<root>` it created.
-4. [ ] **Tests** in `tests/test_server_*.py`:
+5. [ ] **Tests** in `tests/test_server_*.py`:
    - extend `FakeMachine` for `nssm.exe` and `sc.exe`;
    - state the laws for both scopes: done stays done, a dry run changes nothing, install then uninstall
      restores the machine;
    - check the server schema against `ServerConfigDto` in `tests/test_types.py`;
    - check that the templates the two platforms share are identical;
    - cover this document in `test_docs.py`.
-5. [ ] **Docs**:
+6. [ ] **Docs**:
    - `windows_server/README.md`: the prerequisites without winget, the two scopes, the caveats of section 7;
    - the Windows Server row in the root `README.md`;
    - `development.md`;
    - the description in `pyproject.toml`.
-6. [ ] **CI**: a `windows-2022` e2e job: machine install with the models skipped, user install, verify,
-   user uninstall, machine uninstall.
-7. [ ] **`make qa`**, then hand the user the commands, in order:
+7. [ ] **CI**: a `windows-2025` e2e job, the version of the target server (section 1): machine install with
+   the models skipped, user install, verify, user uninstall, machine uninstall.
+8. [ ] **`make qa`**, then hand the user the commands, in order:
    - `git checkout -b feat/windows-server`;
    - `git add -A`, then `git status`;
    - `git commit -e -m ...`;
@@ -61,6 +79,11 @@ Status on 2026-12-04:
 
 A domain-joined Windows Server 2022 (build 20348) or later, with several users signed in over RDP, and
 direct outbound internet access. Every user shares one Ollama and one set of models.
+
+The first target server runs Windows Server 2025 Standard (build 26100). Its preflight of 2026-12-07, run by hand
+from `docs/host-manual-install.md`, passed: a fixed data drive with ample space, every download host reachable, and
+Group Policy applying local firewall rules. The Private firewall profile is off there, which matters only for a
+network adapter on a Private network.
 
 What differs from the Windows 11 laptop, and what each difference forces:
 
@@ -86,6 +109,9 @@ What differs from the Windows 11 laptop, and what each difference forces:
 | S7 | The machine install copies the installer to `<root>\installer` | Users run `install-user.cmd` from there, on the shared Python, with the configuration the administrator used |
 | S8 | `ollama.exe` (the service) is blocked by its own firewall rule; the models step lifts that rule for the pull only | The same rule the Windows 11 plan uses; the pull happens inside the elevated machine run |
 | S9 | The templates the two platforms share are copied, not moved to `shared/`; a test is to hold them identical | Each platform folder stays self-contained, and the Windows 11 templates keep matching the live `~/local-llm` |
+| S10 | On the first target server, `E:\projects` and `E:\projects\production` keep their ACL, which gives every user full control, so any user can rename them (2026-12-07) | The administrator's decision: those folders are not to be changed this time. The accepted risk: any user could take over the shared services, and so read other users' prompts and code. `docs/host-manual-install.md`, section 17, explains it and how to fix it |
+| S11 | Downloads run Windows' own `curl.exe`, by its full path, in the installer (`es.download`, shared with Windows 11) and in the guide; a transfer that stops early is resumed, up to three attempts, then fails (2026-12-07) | On the target server, Invoke-WebRequest left the 1.6 GB Ollama zip at 82 % without an error, and `http.client` does the same; only the hash check caught it. `curl.exe --continue-at -` fetched the rest. The full path keeps a `curl.exe` that a user could plant earlier on PATH from running as administrator |
+| S12 | The server runs one model, `qwen3-coder-q8-64k` (`qwen3-coder:30b-a3b-q8_0`, `num_ctx 65536`), and no optional ones; Ollama is pinned to 0.40.21. Windows 11 keeps its models and its 0.40.14 pin (2026-12-07) | The administrator's choice: Q8 is close to full precision, for about 1.7 times the memory read per token of Q4_K_M on a CPU-only server. A new derived tag, rather than `qwen3-coder-32k` from a new base, because the installer decides a model is in place by its tag |
 
 ## 3. Machine layout
 
@@ -186,13 +212,13 @@ User scope: the two binaries exist under `<root>\bin` (stop), the process runs a
 hand: one block for each machine step of section 4.1, each with its check.
 
 The administrator installs once per server, and then each user installs once. This sequence is what
-`README.md` will teach (step 5 of "Next step"). Steps 6 and 9 need `server_verify.py`, and removal needs
+`README.md` will teach (step 6 of "Next step"). Steps 6 and 9 need `server_verify.py`, and removal needs
 `server_uninstall.py`; neither exists yet.
 
 The administrator, once:
 
 1. Check the server: Windows Server 2022 or later, 64-bit; a fixed local drive for `machine_root` with
-   `minimum_free_gb` free (40 GB, or 70 GB with the optional models); at least 32 GB of RAM; outbound
+   `minimum_free_gb` free (55 GB; the server has no optional models); at least 48 GB of RAM; outbound
    HTTPS to `github.com`, `ollama.com`, `downloads.claude.ai` and `nssm.cc`; AppLocker or WDAC allowing
    executables under `machine_root`; Group Policy applying local firewall rules (section 4.3).
 2. Install Git for Windows and uv with their own installers, since there is no winget.
@@ -267,10 +293,14 @@ outcomes (`OutcomeDto`, `report_outcomes`, the proxy probes, `journal_outcome`).
 
 ## 7. Caveats for the administrator
 
+- Whoever can rename a folder above `machine_root` can take over both services, and so read every user's
+  prompts and code: the ACLs set inside the root cannot prevent it. On the first target server this risk is
+  accepted (S10); `docs/host-manual-install.md`, section 17, explains it and how to remove it.
 - Ollama has no authentication: any signed-in user can call its API, including `ollama rm` on a shared
   model. Verify reports a missing model; the administrator pulls it again.
-- Requests from different users queue (`OLLAMA_NUM_PARALLEL`). `qwen3-coder:30b` on CPU needs at least
-  32 GB of RAM.
+- Requests from different users queue (`OLLAMA_NUM_PARALLEL`). The one model, `qwen3-coder-q8-64k`, takes
+  about 39 GB of memory once loaded: 32.5 GB of weights and 6.4 GB of context cache at 64k. Each request
+  served in parallel adds another 6.4 GB.
 - AppLocker or WDAC must allow the executables under `<root>`. The default AppLocker rules allow only
   `Program Files` and `Windows`.
 - The firewall rules block by program path. A user who copies `opencode.exe` elsewhere escapes them; the
@@ -278,9 +308,12 @@ outcomes (`OutcomeDto`, `report_outcomes`, the proxy probes, `journal_outcome`).
 
 ## 8. Deviations from the approved plan
 
-- No `machine-dir` or `acl` journal kinds. The directories are recorded as `dir-created` trees, and their
-  ACL is not restored, because the installer only sets ACLs on directories it created (the preflight
-  refuses existing ones). Uninstalling deletes those directories, and their ACLs with them.
+- No `machine-dir` journal kind. The directories are recorded as `dir-created` trees, and their ACL is not
+  restored, because the installer only sets ACLs on directories it created (the preflight refuses existing
+  ones). Uninstalling deletes those directories, and their ACLs with them.
+- The code does not protect `machine_root` itself yet, against the approved plan. That leaves the protected
+  folders open to renaming (step 2 of "Next step", which also brings back the `acl` journal kind for a root
+  that existed before).
 - Services are removed with `sc.exe`, not `nssm remove`, so an uninstall works when `nssm.exe` is already
   gone.
 - The shared templates stay in each platform folder (S9) instead of moving to `shared/local-llm/`.

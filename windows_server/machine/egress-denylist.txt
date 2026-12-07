@@ -20,14 +20,14 @@
 # 1. Producers of the installed models
 # ---------------------------------------------------------------------------------------
 
-# OpenAI (gpt-oss:20b, gpt-oss-64k)
+# OpenAI
 openai.com
 chatgpt.com
 oaiusercontent.com
 oaistatic.com
 sora.com
 
-# Qwen / Alibaba Cloud (qwen3-coder:30b, qwen3-coder-32k): model builder, API, model hub
+# Qwen / Alibaba Cloud (qwen3-coder:30b-a3b-q8_0, qwen3-coder-q8-64k): model builder, API, model hub
 qwen.ai
 qwenlm.ai
 qwenlm.github.io
