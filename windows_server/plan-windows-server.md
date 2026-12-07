@@ -182,6 +182,9 @@ User scope: the two binaries exist under `<root>\bin` (stop), the process runs a
 
 ### 4.4 Installation sequence
 
+`docs/host-manual-install.md` gives the administrator's part below (steps 1 to 6) as PowerShell to paste by
+hand: one block for each machine step of section 4.1, each with its check.
+
 The administrator installs once per server, and then each user installs once. This sequence is what
 `README.md` will teach (step 5 of "Next step"). Steps 6 and 9 need `server_verify.py`, and removal needs
 `server_uninstall.py`; neither exists yet.

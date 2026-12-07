@@ -14,8 +14,9 @@ Each kind of machine has its own folder, with its own guide, configuration and p
 | A Windows 11 laptop with one user | `windows11/` | `windows11/README.md` |
 | A Windows Server 2022 with several users (in progress) | `windows_server/` | `windows_server/plan-windows-server.md` until its README exists |
 
-`shared/` holds the code every folder uses. The quality gates, the type conventions and the test layers
-are described in `development.md`.
+`docs/host-manual-install.md` does the machine part of the Windows Server install by hand, step by step,
+for an administrator who prefers to paste commands. `shared/` holds the code every folder uses. The quality
+gates, the type conventions and the test layers are described in `development.md`.
 
 ## License
 

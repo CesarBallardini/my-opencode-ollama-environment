@@ -53,7 +53,16 @@ PRODUCT_TYPE_WORKSTATION = 1
 # GetDriveTypeW: a fixed local disk, the only kind a service starting at boot can rely on.
 DRIVE_FIXED = 3
 SERVER_START_SECONDS = 120
-REACHABILITY_URLS = ('https://github.com', 'https://ollama.com', 'https://downloads.claude.ai', 'https://nssm.cc')
+# The download hosts: GitHub release assets redirect to objects.githubusercontent.com, and the models
+# come from registry.ollama.ai.
+REACHABILITY_URLS = (
+    'https://github.com',
+    'https://objects.githubusercontent.com',
+    'https://ollama.com',
+    'https://registry.ollama.ai',
+    'https://downloads.claude.ai',
+    'https://nssm.cc',
+)
 MACHINE_STEP_NAMES: tuple[ServerStepName, ...] = (
     'directories',
     'python',
