@@ -198,10 +198,21 @@ class MachinePaths:
         return self.state_dir / 'backups'
 
     @property
+    def tmp_dir(self) -> Path:
+        """Scratch space of the machine install: downloads until they are verified, and uv's cache."""
+        return self.root / 'tmp'
+
+    @property
+    def service_tmp_dir(self) -> Path:
+        """The Ollama service's TEMP and TMP, so that its scratch files stay under machine_root too."""
+        return self.data_dir / 'tmp'
+
+    @property
     def owned_dirs(self) -> dict[Path, OwnedDirDto]:
         """The directories the machine install creates, each with who may read it and who may change it."""
         program = OwnedDirDto(readers=[es.SID_USERS, es.SID_LOCAL_SERVICE], service_writes=False)
         private = OwnedDirDto(readers=[], service_writes=True)
+        scratch = OwnedDirDto(readers=[], service_writes=False)
         return {
             self.ollama_dir: program,
             self.nssm_exe.parent: program,
@@ -210,7 +221,9 @@ class MachinePaths:
             self.proxy_dir: program,
             self.installer_dir: program,
             self.data_dir: private,
+            self.service_tmp_dir: private,
             self.logs_dir: private,
+            self.tmp_dir: scratch,
         }
 
 
@@ -304,6 +317,8 @@ def service_settings(ctx: ServerContext) -> dict[str, dict[str, list[str]]]:
         'OLLAMA_HOST=127.0.0.1:11434',
         f'OLLAMA_MODELS={machine.models_dir}',
         f'USERPROFILE={machine.ollama_home}',
+        f'TEMP={machine.service_tmp_dir}',
+        f'TMP={machine.service_tmp_dir}',
         *(f'{name}={value}' for name, value in ctx.config['ollama']['service_env'].items()),
     ]
     common = {'ObjectName': [SERVICE_ACCOUNT, ''], 'Start': ['SERVICE_AUTO_START'], 'AppExit': ['Default', 'Restart']}
@@ -499,10 +514,14 @@ def check_python(ctx: ServerContext) -> list[str]:
 
 
 def do_python(ctx: ServerContext) -> None:
-    """Install the shared Python through uv, without registry entries or a bin directory."""
+    """Install the shared Python through uv, without registry entries or a bin directory.
+
+    uv's cache goes to the machine's scratch directory, so that nothing lands in the administrator's profile.
+    """
     version = ctx.config['tools']['python_for_proxy']
     args = ['uv', 'python', 'install', version, '--install-dir', str(ctx.machine.python_dir)]
-    ctx.runner.run([*args, '--no-bin', '--no-registry'], stream=True)
+    env = {**os.environ, 'UV_CACHE_DIR': str(ctx.machine.tmp_dir / 'uv-cache')}
+    ctx.runner.run([*args, '--no-bin', '--no-registry'], stream=True, env=env)
 
 
 def check_ollama(ctx: ServerContext) -> list[str]:
@@ -523,7 +542,7 @@ def do_ollama(ctx: ServerContext) -> None:
     The files are unpacked in place rather than moved there, so that they inherit the directory's ACL.
     """
     spec = ctx.config['ollama']
-    staging = Path(tempfile.mkdtemp(prefix='my-opencode-ollama-'))
+    staging = Path(tempfile.mkdtemp(prefix='my-opencode-ollama-', dir=ctx.machine.tmp_dir))
     try:
         archive = staging / 'ollama-windows-amd64.zip'
         es.download_verified(spec['url'], archive, spec['zip_sha256'], ctx.log)
@@ -552,7 +571,7 @@ def check_nssm(ctx: ServerContext) -> list[str]:
 def do_nssm(ctx: ServerContext) -> None:
     """Download and verify the NSSM zip, then write the 64-bit nssm.exe in place."""
     spec = ctx.config['nssm']
-    staging = Path(tempfile.mkdtemp(prefix='my-opencode-ollama-'))
+    staging = Path(tempfile.mkdtemp(prefix='my-opencode-ollama-', dir=ctx.machine.tmp_dir))
     try:
         archive = staging / 'nssm.zip'
         es.download_verified(spec['url'], archive, spec['zip_sha256'], ctx.log)
@@ -580,7 +599,7 @@ def check_binaries(ctx: ServerContext) -> list[str]:
 def do_binaries(ctx: ServerContext) -> None:
     """Download and verify the pinned binaries, then copy them into place (inheriting the ACL)."""
     machine = ctx.machine
-    staging = Path(tempfile.mkdtemp(prefix='my-opencode-ollama-'))
+    staging = Path(tempfile.mkdtemp(prefix='my-opencode-ollama-', dir=ctx.machine.tmp_dir))
     try:
         for binary in es.pinned_binaries(ctx.config['harness'], machine.opencode_exe, machine.claude_exe):
             _, spec, dest = binary

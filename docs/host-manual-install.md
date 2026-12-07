@@ -44,19 +44,22 @@ $Py     = "$Root\python\cpython-3.14-windows-x86_64-none\python.exe"
 $Ollama = "$Root\ollama\ollama.exe"
 $Nssm   = "$Root\nssm\nssm.exe"
 $Curl   = "$env:SystemRoot\System32\curl.exe"   # Windows' own, never another curl.exe on PATH
-$Stage  = Join-Path $env:TEMP 'local-llm-staging'
-New-Item -ItemType Directory -Force $Stage | Out-Null
+$Stage  = "$Root\tmp"   # downloads and scratch files: under the root, never in your profile (created in step 3)
 
 # Download a file and stop unless its SHA-256 is the pinned one. curl.exe fails when a transfer stops early, where
-# Invoke-WebRequest left a 1.6 GB file at 82% without an error. Running the block again resumes a partial file, and
-# skips a file that is already complete. The installer downloads with the same curl.exe options.
+# Invoke-WebRequest left a 1.6 GB file at 82% without an error. Running the block again skips a file that is already
+# complete, and resumes a partial one: the partial file is named after the pinned hash, so a file of another version
+# is never resumed. The installer downloads with the same curl.exe options.
 function Get-Verified([string]$Url, [string]$Path, [string]$Sha256) {
     if ((Test-Path -LiteralPath $Path) -and (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash -eq $Sha256) {
         return "ok  $Path (already downloaded)"
     }
-    & $Curl --location --fail --continue-at - --connect-timeout 60 --speed-limit 1 --speed-time 60 --output $Path $Url
+    $part = "$Path.$($Sha256.Substring(0, 12)).part"
+    & $Curl --location --fail --continue-at - --connect-timeout 60 --speed-limit 1 --speed-time 60 --output $part $Url
     if ($LASTEXITCODE) { throw "curl.exe exited with code $LASTEXITCODE for $Url; run the block again to resume" }
-    Assert-Sha256 $Path $Sha256
+    Assert-Sha256 $part $Sha256 | Out-Null
+    Move-Item -LiteralPath $part -Destination $Path -Force
+    "ok  $Path"
 }
 function Assert-Sha256([string]$Path, [string]$Sha256) {
     $actual = (Get-FileHash -Algorithm SHA256 -LiteralPath $Path).Hash.ToLower()
@@ -93,7 +96,7 @@ Expected:
 - `64-bit: True`, at least 48 GB of RAM, `DriveType` `Fixed`, and enough `FreeGB`.
 - `Elevated: True`, and both commands found.
 - `Root exists already: False`, or `True` with none of `ollama`, `nssm`, `python`, `bin`, `proxy`, `installer`,
-  `data` or `logs` in the listing under it. If one of them is there, find out what put it there before going on:
+  `data`, `logs` or `tmp` in the listing under it. If one of them is there, find out what put it there before going on:
   step 3 replaces its ACL, the later steps write into it, and step 16 deletes it.
 - In each folder above the root, the drive included (`icacls`), only SYSTEM, Administrators, TrustedInstaller and
   `CREATOR OWNER` (on an `(IO)` entry) hold `(F)`, `(M)`, `(D)` or `(DC)`. Users may hold `(AD)`, which only lets
@@ -112,6 +115,8 @@ Each directory gets an ACL of its own, by SID, so it holds whatever the folders 
 first: only administrators may change it, so that no user can rename or replace a folder inside it; users and the
 services may only list it. The program directories can be read by every user and by the services, and changed by
 administrators only. `data` and `logs` are changed by the services (LocalService) and are not readable by users.
+`tmp` holds the downloads and scratch files of these steps, for administrators only, and `data\tmp` is the Ollama
+service's: nothing of the install is left in a profile.
 
 ```powershell
 New-Item -ItemType Directory -Force $Root | Out-Null
@@ -126,18 +131,22 @@ foreach ($d in $private) {
     icacls "$Root\$d" /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
     icacls "$Root\$d" /grant '*S-1-5-19:(OI)(CI)M'
 }
+New-Item -ItemType Directory -Force $Stage, "$Root\data\tmp" | Out-Null   # data\tmp inherits the ACL of data
+icacls $Stage /inheritance:r /grant:r '*S-1-5-18:(OI)(CI)F' '*S-1-5-32-544:(OI)(CI)F'
 ```
 
 Check: `icacls $Root` lists SYSTEM and Administrators with `(OI)(CI)(F)`, and Users and LOCAL SERVICE with `(RX)`,
 nothing else. `icacls "$Root\bin"` lists `NT AUTHORITY\SYSTEM` and `BUILTIN\Administrators` with `(F)`, and `BUILTIN\Users`
 and `NT AUTHORITY\LOCAL SERVICE` with `(RX)`. `icacls "$Root\data"` lists `NT AUTHORITY\LOCAL SERVICE` with `(M)`
-and no `Users`. No entry shows `(I)` among its flags, which would mean it is inherited.
+and no `Users`. `icacls $Stage` lists SYSTEM and Administrators only. No entry shows `(I)` among its flags, which
+would mean it is inherited; only `data\tmp` inherits, from `data`.
 
 ## 4. Python
 
 The Python that runs the proxy service and every user's `install-user.cmd`.
 
 ```powershell
+$env:UV_CACHE_DIR = "$Stage\uv-cache"   # uv's cache under the root, not in your profile
 uv python install 3.14 --install-dir "$Root\python" --no-bin --no-registry
 & $Py --version
 ```
@@ -234,7 +243,7 @@ Ollama and the proxy run at boot as `NT AUTHORITY\LocalService`, and NSSM restar
 & $Nssm set local-llm-ollama AppParameters serve
 & $Nssm set local-llm-ollama AppDirectory "$Root\data\ollama"
 & $Nssm set local-llm-ollama AppEnvironmentExtra 'OLLAMA_HOST=127.0.0.1:11434' "OLLAMA_MODELS=$Root\data\ollama\models" `
-    "USERPROFILE=$Root\data\ollama" 'OLLAMA_FLASH_ATTENTION=1' 'OLLAMA_VULKAN=0'
+    "USERPROFILE=$Root\data\ollama" "TEMP=$Root\data\tmp" "TMP=$Root\data\tmp" 'OLLAMA_FLASH_ATTENTION=1' 'OLLAMA_VULKAN=0'
 & $Nssm set local-llm-ollama AppStdout "$Root\logs\ollama.log"
 & $Nssm set local-llm-ollama AppStderr "$Root\logs\ollama.log"
 & $Nssm set local-llm-ollama DisplayName 'local-llm Ollama'
@@ -334,8 +343,13 @@ starts the local profile; `opencode-local` and `claude-local` start it anywhere.
 ## 15. Clean up
 
 ```powershell
-Remove-Item -Recurse -Force $Stage
+Get-ChildItem -LiteralPath $Stage -Force | Remove-Item -Recurse -Force
+Remove-Item Env:UV_CACHE_DIR -ErrorAction SilentlyContinue
+Test-Path "$env:USERPROFILE\.ollama"
 ```
+
+Check: `False`, so nothing of Ollama is in your profile. `True` means the `ollama` client created that folder, unless
+you had an Ollama of your own before: then remove it with `Remove-Item -Recurse -Force "$env:USERPROFILE\.ollama"`.
 
 ## 16. Removing a manual install
 
@@ -351,7 +365,7 @@ Then, in an elevated console, after step 1:
 foreach ($s in 'local-llm-egress-proxy', 'local-llm-ollama') { sc.exe stop $s; Start-Sleep -Seconds 5; sc.exe delete $s }
 'local-llm: opencode direct outbound', 'local-llm: claude direct outbound', 'local-llm: ollama runner direct outbound',
     'local-llm: ollama server direct outbound' | ForEach-Object { Remove-NetFirewallRule -DisplayName $_ -ErrorAction SilentlyContinue }
-foreach ($d in 'ollama', 'nssm', 'python', 'bin', 'proxy', 'installer', 'data', 'logs') {
+foreach ($d in 'ollama', 'nssm', 'python', 'bin', 'proxy', 'installer', 'data', 'logs', 'tmp') {
     if (Test-Path "$Root\$d") { Remove-Item -Recurse -Force "$Root\$d" }
 }
 if (-not (Get-ChildItem -Force $Root)) { Remove-Item $Root }

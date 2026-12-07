@@ -112,6 +112,7 @@ What differs from the Windows 11 laptop, and what each difference forces:
 | S10 | On the first target server, `E:\projects` and `E:\projects\production` keep their ACL, which gives every user full control, so any user can rename them (2026-12-07) | The administrator's decision: those folders are not to be changed this time. The accepted risk: any user could take over the shared services, and so read other users' prompts and code. `docs/host-manual-install.md`, section 17, explains it and how to fix it |
 | S11 | Downloads run Windows' own `curl.exe`, by its full path, in the installer (`es.download`, shared with Windows 11) and in the guide; a transfer that stops early is resumed, up to three attempts, then fails (2026-12-07) | On the target server, Invoke-WebRequest left the 1.6 GB Ollama zip at 82 % without an error, and `http.client` does the same; only the hash check caught it. `curl.exe --continue-at -` fetched the rest. The full path keeps a `curl.exe` that a user could plant earlier on PATH from running as administrator |
 | S12 | The server runs one model, `qwen3-coder-q8-64k` (`qwen3-coder:30b-a3b-q8_0`, `num_ctx 65536`), and no optional ones; Ollama is pinned to 0.40.21. Windows 11 keeps its models and its 0.40.14 pin (2026-12-07) | The administrator's choice: Q8 is close to full precision, for about 1.7 times the memory read per token of Q4_K_M on a CPU-only server. A new derived tag, rather than `qwen3-coder-32k` from a new base, because the installer decides a model is in place by its tag |
+| S13 | Nothing of the machine install stays in a profile: downloads and uv's cache go to `<root>\tmp` (administrators only), the Ollama service's `TEMP` and `TMP` to `<root>\data\tmp` (2026-12-07) | The administrator's requirement: every file Ollama, its models and the install use lives under `machine_root`. Two things still use a profile: each user's `~/local-llm`, by design (the user scope), and the Python that `uv run` fetches to run `install-machine.cmd` itself, in uv's per-user folders |
 
 ## 3. Machine layout
 
@@ -122,8 +123,10 @@ What differs from the Windows 11 laptop, and what each difference forces:
 <root>\bin\             opencode.exe, claude.exe, the same pins as on Windows 11
 <root>\proxy\           egress_proxy.py, egress-denylist.txt, egress.log
 <root>\data\ollama\     the service's USERPROFILE: .ollama\server.json, models\
+<root>\data\tmp\        the Ollama service's TEMP and TMP
 <root>\logs\            the services' standard output and error
 <root>\installer\       windows_server\ and shared\, copied for the users
+<root>\tmp\             scratch of the machine install: downloads until verified, uv's cache
 <root>\state\           the machine journal and its backups
 ```
 
@@ -132,8 +135,8 @@ ACLs, set with `icacls /inheritance:r` and SIDs, so they hold on a localised Win
 | Directory | Full control | Modify | Read and execute |
 |---|---|---|---|
 | `ollama`, `nssm`, `python`, `bin`, `proxy`, `installer` | SYSTEM, Administrators | | Users, LocalService |
-| `data`, `logs` | SYSTEM, Administrators | LocalService | |
-| `state` | SYSTEM, Administrators | | |
+| `data`, `data\tmp`, `logs` | SYSTEM, Administrators | LocalService | |
+| `state`, `tmp` | SYSTEM, Administrators | | |
 | `proxy\egress.log` (the file) | SYSTEM, Administrators | LocalService | |
 
 `egress_proxy.py` writes `egress.log` next to itself and is not edited (the Windows 11 plan keeps it as a
