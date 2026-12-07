@@ -83,9 +83,10 @@ SID_SYSTEM = 'S-1-5-18'
 SID_LOCAL_SERVICE = 'S-1-5-19'
 SID_ADMINISTRATORS = 'S-1-5-32-544'
 SID_USERS = 'S-1-5-32-545'
-# FileSystemRights that let a principal change a file or directory: write and append data, delete,
-# change the permissions or the owner, and the generic write and all rights.
-ACL_WRITE_MASK = 0x500D0006
+# FileSystemRights that let a principal change a file or directory: write and append data, delete the
+# entries of a directory, delete, change the permissions or the owner, and the generic write and all
+# rights.
+ACL_WRITE_MASK = 0x500D0046
 # The process exits with this code when a service is unknown (sc.exe: ERROR_SERVICE_DOES_NOT_EXIST).
 ERROR_SERVICE_DOES_NOT_EXIST = 1060
 SERVICE_STOP_SECONDS = 30
@@ -101,7 +102,9 @@ ROBOCOPY_FAILURE_THRESHOLD = 8
 # Win32: ERROR_CANCELLED, what ShellExecuteEx reports when the UAC prompt is declined.
 ERROR_CANCELLED = 1223
 DOWNLOAD_CHUNK_BYTES = 1024 * 1024
-DOWNLOAD_REPORT_STEP_PERCENT = 10
+CURL_ATTEMPTS = 3  # each attempt after the first resumes the partial file
+CURL_STALL_SECONDS = 60  # a connection, or a transfer below one byte a second, gives up after this long
+CURL_RANGE_ERROR = 33  # the server ignored the resume request: the partial file is discarded
 
 
 class ConfigError(Exception):
@@ -122,6 +125,10 @@ class CommandError(Exception):
 
 class IntegrityError(Exception):
     """A downloaded file does not match its pinned SHA-256."""
+
+
+class DownloadError(RuntimeError):
+    """A download did not complete."""
 
 
 class ElevationError(Exception):
@@ -829,30 +836,52 @@ def files_differ(a: Path, b: Path) -> bool:
     return sha256_file(a) != sha256_file(b)
 
 
-def http_request(url: str, method: str = 'GET') -> urllib.request.Request:
-    """A request for an http(s) URL; any other scheme is refused before a socket is opened."""
+def require_http(url: str) -> None:
+    """Refuse any URL whose scheme is not http or https."""
     if not url.startswith(('https://', 'http://')):
         raise ValueError(f'refusing to open {url!r}: only http and https are allowed')
+
+
+def http_request(url: str, method: str = 'GET') -> urllib.request.Request:
+    """A request for an http(s) URL; any other scheme is refused before a socket is opened."""
+    require_http(url)
     return urllib.request.Request(url, method=method, headers={'User-Agent': USER_AGENT})  # noqa: S310
 
 
+def curl_exe() -> Path:
+    """Windows' own curl.exe, by its full path, so that no curl.exe found earlier on PATH runs instead."""
+    return Path(os.environ.get('SYSTEMROOT', r'C:\Windows')) / 'System32' / 'curl.exe'
+
+
 def download(url: str, dest: Path, log: logging.Logger) -> None:
-    """Fetch url into dest, logging progress every ten percent."""
-    request = http_request(url)
-    log.info('  downloading %s', url)
+    """Fetch url into dest with curl.exe, resuming a transfer that stops early, up to CURL_ATTEMPTS times.
+
+    curl.exe fails when a transfer ends before its Content-Length. Invoke-WebRequest left a 1.6 GB
+    file at 82 % without an error on a real server, and http.client ends such a response just as
+    quietly. curl's progress meter goes to the console; the log gets the outcome of each attempt.
+    """
+    require_http(url)
+    curl = curl_exe()
+    if not curl.is_file():
+        raise DownloadError(f'{curl} is missing; Windows ships it from Windows 10 1803 and Server 2019 on')
     dest.parent.mkdir(parents=True, exist_ok=True)
-    # http_request() has already limited the scheme to http(s).
-    with urllib.request.urlopen(request, timeout=60) as response, dest.open('wb') as out:  # nosec B310  # noqa: S310
-        total = int(response.headers.get('Content-Length') or 0)
-        done = 0
-        next_report = DOWNLOAD_REPORT_STEP_PERCENT
-        for chunk in iter(lambda: response.read(DOWNLOAD_CHUNK_BYTES), b''):
-            out.write(chunk)
-            done += len(chunk)
-            if total and done * 100 // total >= next_report:
-                log.info('  %d%% of %.1f MB', done * 100 // total, total / 1e6)
-                next_report += DOWNLOAD_REPORT_STEP_PERCENT
-    log.info('  saved %s (%d bytes)', dest.name, dest.stat().st_size)
+    dest.unlink(missing_ok=True)
+    stall = str(CURL_STALL_SECONDS)
+    args = [str(curl), '--location', '--fail', '--continue-at', '-', '--user-agent', USER_AGENT]
+    args += ['--connect-timeout', stall, '--speed-limit', '1', '--speed-time', stall, '--output', str(dest), url]
+    code = 0
+    for attempt in range(1, CURL_ATTEMPTS + 1):
+        log.info('  downloading %s%s', url, f' (attempt {attempt} of {CURL_ATTEMPTS})' if attempt > 1 else '')
+        code = subprocess.run(args, check=False).returncode  # nosec B603  # noqa: S603
+        if code == 0:
+            log.info('  saved %s (%d bytes)', dest.name, dest.stat().st_size)
+            return
+        kept = dest.stat().st_size if dest.exists() else 0
+        log.warning('  curl.exe exited with code %d, %d bytes received so far', code, kept)
+        if code == CURL_RANGE_ERROR:
+            dest.unlink(missing_ok=True)
+    dest.unlink(missing_ok=True)
+    raise DownloadError(f'{dest.name}: curl.exe exited with code {code} for {url}, {CURL_ATTEMPTS} attempts')
 
 
 def download_verified(url: str, dest: Path, sha256: str, log: logging.Logger) -> None:

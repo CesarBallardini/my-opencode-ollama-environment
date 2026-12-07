@@ -1,14 +1,14 @@
 {
   "machine_root": "E:\\projects\\production\\local-llm",
-  "minimum_free_gb": 40,
-  "minimum_free_gb_with_optional": 70,
+  "minimum_free_gb": 55,
+  "minimum_free_gb_with_optional": 55,
   "tools": {
     "python_for_proxy": "3.14"
   },
   "ollama": {
-    "version": "0.40.14",
-    "url": "https://github.com/ollama/ollama/releases/download/v0.40.14/ollama-windows-amd64.zip",
-    "zip_sha256": "65d68cade6cf6375f398b518224f8c8a15e062387f38cf477abfc848de7e7e29",
+    "version": "0.40.21",
+    "url": "https://github.com/ollama/ollama/releases/download/v0.40.21/ollama-windows-amd64.zip",
+    "zip_sha256": "fa72024c5efea1161a595d09838e045f2a100feb8ab0c01f4d5b3c9d92c64130",
     "server_json": { "disable_ollama_cloud": true },
     "service_env": { "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_VULKAN": "0" }
   },
@@ -20,10 +20,10 @@
     "exe_sha256": "2900f26d2ed74f4d5db77cbccbd4f2185fcce2625a1be724120984ac2418989b"
   },
   "models": {
-    "pull": ["qwen3-coder:30b"],
-    "create": { "qwen3-coder-32k": "machine/qwen3-coder-32k.Modelfile" },
-    "optional_pull": ["gpt-oss:20b"],
-    "optional_create": { "gpt-oss-64k": "machine/gpt-oss-64k.Modelfile" },
+    "pull": ["qwen3-coder:30b-a3b-q8_0"],
+    "create": { "qwen3-coder-q8-64k": "machine/qwen3-coder-q8-64k.Modelfile" },
+    "optional_pull": [],
+    "optional_create": {},
     "install_optional": false
   },
   "harness": {

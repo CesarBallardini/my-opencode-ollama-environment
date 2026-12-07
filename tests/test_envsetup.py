@@ -291,12 +291,37 @@ class _Handler(http.server.BaseHTTPRequestHandler):
         elif self.path == '/missing':
             self.send_error(404)
             return
+        elif self.path == '/short':
+            # Announce more than is sent; HTTP/1.0 then closes the connection, as a dropped transfer does.
+            self.send_response(200)
+            self.send_header('Content-Length', '100')
+            self.end_headers()
+            self.wfile.write(self.body)
+            return
+        elif self.path == '/resumable':
+            # The first request drops after three bytes; a resumed request gets the rest.
+            self._send_resumable()
+            return
         else:
             data = self.body
         self.send_response(200)
         self.send_header('Content-Length', str(len(data)))
         self.end_headers()
         self.wfile.write(data)
+
+    def _send_resumable(self) -> None:
+        start = int(self.headers.get('Range', 'bytes=0-').removeprefix('bytes=').rstrip('-'))
+        if start == 0:
+            self.send_response(200)
+            self.send_header('Content-Length', str(len(self.body)))
+            self.end_headers()
+            self.wfile.write(self.body[:3])
+            return
+        self.send_response(206)
+        self.send_header('Content-Range', f'bytes {start}-{len(self.body) - 1}/{len(self.body)}')
+        self.send_header('Content-Length', str(len(self.body) - start))
+        self.end_headers()
+        self.wfile.write(self.body[start:])
 
     def do_HEAD(self) -> None:
         self.send_response(404 if self.path == '/missing' else 200)
@@ -331,6 +356,34 @@ def test_download_verified_and_reachable(local_server: str, tmp_path: Path) -> N
     assert not es.reachable('ftp://127.0.0.1/')
     with pytest.raises(ValueError, match='only http and https'):
         es.http_request('file:///C:/secret')
+
+
+def test_a_download_that_stops_early_is_refused_and_removed(local_server: str, tmp_path: Path) -> None:
+    dest = tmp_path / 'short.bin'
+    # The server ignores the resume request, so each attempt starts over and stops early again.
+    with pytest.raises(es.DownloadError, match='exited with code 18 '):
+        es.download(f'{local_server}/short', dest, logging.getLogger('test'))
+    assert not dest.exists()
+
+
+def test_a_download_that_stops_early_resumes(local_server: str, tmp_path: Path) -> None:
+    dest = tmp_path / 'resumed.bin'
+    digest = hashlib.sha256(b'payload').hexdigest()
+    es.download_verified(f'{local_server}/resumable', dest, digest, logging.getLogger('test'))
+    assert dest.read_bytes() == b'payload'
+
+
+def test_a_missing_url_or_curl_fails_the_download(
+    local_server: str, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    log = logging.getLogger('test')
+    with pytest.raises(es.DownloadError, match='exited with code 22 '):
+        es.download(f'{local_server}/missing', tmp_path / 'missing.bin', log)
+    with pytest.raises(ValueError, match='only http and https'):
+        es.download('file:///C:/secret', tmp_path / 'secret', log)
+    monkeypatch.setattr(es, 'curl_exe', lambda: tmp_path / 'curl.exe')
+    with pytest.raises(es.DownloadError, match='is missing'):
+        es.download(f'{local_server}/file', tmp_path / 'file.bin', log)
 
 
 def test_api_version_and_wait(local_server: str, monkeypatch: pytest.MonkeyPatch) -> None:
