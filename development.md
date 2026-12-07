@@ -1,9 +1,11 @@
 # Development
 
-Each platform has its own folder with its programs, configuration, templates and guide; `windows11/` is the
-installer for a Windows 11 laptop. `shared/` holds the modules every platform imports
-(`shared/envsetup.py`, `shared/envtypes.py`). There is one tool environment, one `tests/` tree and one
-set of gates for all of them.
+Each platform has its own folder with its programs, configuration, templates and guide. `windows11/` is the
+installer for a Windows 11 laptop. `windows_server/` is the installer for a multi-user Windows Server, still
+in progress: its plan, `windows_server/plan-windows-server.md`, opens with the next step. `shared/`
+holds the modules every platform imports (`shared/envsetup.py`, `shared/envtypes.py`), including the steps,
+reverts and checks the two installers have in common. There is one tool environment, one `tests/` tree and
+one set of gates for all of them.
 
 The programs are Python 3.14, standard library only, and run through `uv` in isolated mode. The tests and
 the quality gates use the locked tool environment:

@@ -157,7 +157,7 @@ def test_through_proxy_and_proxy_outcomes(monkeypatch: pytest.MonkeyPatch) -> No
         urllib.error.URLError('Tunnel connection failed: 403 Forbidden'),
         OSError('no route'),
     ]
-    monkeypatch.setattr(verify.urllib.request, 'build_opener', lambda _handler: Opener(outcomes.pop(0)))
+    monkeypatch.setattr(es.urllib.request, 'build_opener', lambda _handler: Opener(outcomes.pop(0)))
     assert verify.through_proxy('https://x')[0] == 'allowed'
     assert verify.through_proxy('https://x') == ('denied', '403')
     assert verify.through_proxy('https://x') == ('allowed', '503')

@@ -5,11 +5,11 @@
 # pyrefly is young and its config schema evolves -- check
 # https://pyrefly.org/ for the current keys before relying on this file.
 
-project-includes = ["shared/envtypes.py", "shared/envsetup.py", "windows11/install.py", "windows11/verify.py", "windows11/uninstall.py", "windows11/ollama_pull.py", "tests"]
-project-excludes = ["**/local-llm", ".venv"]
+project-includes = ["shared/envtypes.py", "shared/envsetup.py", "windows11/install.py", "windows11/verify.py", "windows11/uninstall.py", "windows11/ollama_pull.py", "windows_server/server_install.py", "tests"]
+project-excludes = ["**/local-llm", "windows_server/machine", ".venv"]
 # The scripts import each other from their platform folder and the shared modules
 # from shared/; the tests import conftest from tests/ (pytest puts it on sys.path).
-search-path = ["shared", "windows11", "tests"]
+search-path = ["shared", "windows11", "windows_server", "tests"]
 python-version = "3.14"
 # The code imports winreg and calls Win32 APIs; the checkers must resolve the
 # Windows stubs even when they run on a Linux CI runner.

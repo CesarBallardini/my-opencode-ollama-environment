@@ -4,7 +4,7 @@ Date of the inventory: 2026-11-04 (local time, UTC-3).
 Host: the Windows laptop of user `cesar`. Everything below was read from the files, registry
 keys, running processes and command output of this machine; nothing was changed.
 This file is a snapshot and is not kept up to date. The state of the installer is in section 9 of
-`2026-11-04-plan-repo-to-install.md`.
+`plan-repo-to-install.md`.
 
 Paths are written with forward slashes. `~` is `C:/Users/YOUR_USERNAME`.
 

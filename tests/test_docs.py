@@ -21,7 +21,7 @@ if TYPE_CHECKING:
     from envtypes import JsonObject, JsonValue
 
 README = (WINDOWS11 / 'README.md').read_text(encoding='utf-8')
-PLAN = (WINDOWS11 / '2026-11-04-plan-repo-to-install.md').read_text(encoding='utf-8')
+PLAN = (WINDOWS11 / 'plan-repo-to-install.md').read_text(encoding='utf-8')
 DEVELOPMENT = (REPO / 'development.md').read_text(encoding='utf-8')
 # What a backticked token must end in to count as a file: `typing.Any` and `--home` are not files.
 FILE_SUFFIXES = {'.py', '.cmd', '.ps1', '.yml', '.yaml', '.toml', '.json'}

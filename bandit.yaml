@@ -5,9 +5,12 @@
 # the reason next to it.
 #
 # local-llm/ is the deployed template tree (see ruff.toml); it is excluded here
-# for the same reason and is not touched by a lint pass.
+# for the same reason and is not touched by a lint pass, and so is machine/, the
+# server's copies of the proxy files. Bare folder names, because a path with a
+# slash does not match on Windows.
 exclude_dirs:
   - tests
   - .venv
   - local-llm
+  - machine
   - htmlcov
