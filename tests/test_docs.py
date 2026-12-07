@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import json
 import re
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
 from typing import TYPE_CHECKING
 
 from conftest import PINNED, REPO, WINDOWS11, nested, raw_config
@@ -160,3 +160,40 @@ def _paths(schema: es.Schema, prefix: tuple[str, ...] = ()) -> list[tuple[str, .
             paths.append((*prefix, key))
             paths.extend(_paths(sub, (*prefix, key)))
     return paths
+
+
+def test_the_manual_server_install_uses_the_pins_names_and_paths_of_the_configuration() -> None:
+    manual = (REPO / 'docs' / 'host-manual-install.md').read_text(encoding='utf-8')
+    config = json.loads((REPO / 'windows_server' / 'install.config.json').read_text(encoding='utf-8'))
+    ollama, nssm, harness, models = config['ollama'], config['nssm'], config['harness'], config['models']
+    expected = [
+        config['machine_root'],
+        ollama['url'],
+        ollama['zip_sha256'],
+        nssm['url'],
+        nssm['zip_sha256'],
+        str(PureWindowsPath(nssm['exe_in_zip'])),  # the doc writes it as a Windows path
+        nssm['exe_sha256'],
+        *(value for pin in harness.values() for key, value in pin.items() if key != 'version'),
+        *models['pull'],
+        *models['optional_pull'],
+        *models['create'],
+        *models['optional_create'],
+        *(Path(path).name for path in [*models['create'].values(), *models['optional_create'].values()]),
+        *(f'{name}={value}' for name, value in ollama['service_env'].items()),
+        f'uv python install {config["tools"]["python_for_proxy"]}',
+        'local-llm-ollama',
+        'local-llm-egress-proxy',
+        es.RULE_OPENCODE,
+        es.RULE_CLAUDE,
+        es.RULE_RUNNER,
+        es.RULE_OLLAMA_SERVER,
+        es.SID_SYSTEM,
+        es.SID_ADMINISTRATORS,
+        es.SID_USERS,
+        es.SID_LOCAL_SERVICE,
+    ]
+    missing = [value for value in expected if value not in manual]
+    assert not missing, missing
+    for key in ollama['server_json']:
+        assert f'`"{key}`"' in manual, key
