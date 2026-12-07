@@ -21,8 +21,6 @@ from __future__ import annotations
 import argparse
 import json
 import os
-import shutil
-import stat
 import sys
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -39,7 +37,6 @@ HERE = Path(__file__).resolve().parent
 
 if TYPE_CHECKING:
     import logging
-    from collections.abc import Callable
 
     from envtypes import (
         AppSettingsEntryDto,
@@ -52,6 +49,7 @@ if TYPE_CHECKING:
         JournalKind,
         ModelEntryDto,
         Phase,
+        ServiceEntryDto,
         UserEnvEntryDto,
         UserPathEntryDto,
         UvPythonInstallEntryDto,
@@ -60,7 +58,7 @@ if TYPE_CHECKING:
 
 EXIT_NOTHING_REMOVED = 2
 # The journal kinds that only an elevated process can revert.
-ADMIN_KINDS: frozenset[JournalKind] = frozenset({'firewall-rule'})
+ADMIN_KINDS: frozenset[JournalKind] = frozenset({'firewall-rule', 'service'})
 # The kinds whose revert changes what a running Ollama has read at start-up.
 OLLAMA_RESTART_KINDS: frozenset[JournalKind] = frozenset({'user-env', 'app-settings'})
 
@@ -77,17 +75,18 @@ class UninstallArgsDto(argparse.Namespace):
     log_file: Path | None
 
 
-def _writable(function: Callable[[str], None], path: str, _exc_info: BaseException) -> None:
-    os.chmod(path, stat.S_IWRITE)
-    function(path)
-
-
 # ----------------------------------------------------------------------------- reverts, one per kind
 
 
 def revert_firewall_rule(ctx: es.Context, entry: FirewallRuleEntryDto) -> bool:
     """Remove the rule the installer added."""
     es.firewall_remove(ctx.runner, entry['name'])
+    return True
+
+
+def revert_service(ctx: es.Context, entry: ServiceEntryDto) -> bool:
+    """Stop and delete the service the installer created (only the Windows Server installer creates one)."""
+    es.remove_service(ctx.runner, entry['name'])
     return True
 
 
@@ -109,51 +108,22 @@ def revert_uv_python(ctx: es.Context, entry: UvPythonInstallEntryDto) -> bool:
 
 def describe_file(entry: FileEntryDto) -> str:
     """'delete' for a file the installer created, 'restore' for one it replaced."""
-    if entry['backup']:
-        return f'restore {entry["path"]} from {entry["backup"]}'
-    return f'delete {entry["path"]}'
+    return es.describe_file(entry)
 
 
 def revert_file(ctx: es.Context, entry: FileEntryDto) -> bool:
     """Delete the file the installer wrote and put the replaced one back when there was one."""
-    path = Path(entry['path'])
-    if path.is_file():
-        path.unlink()
-    if entry['backup']:
-        backup = Path(entry['backup'])
-        if backup.is_file():
-            path.parent.mkdir(parents=True, exist_ok=True)
-            shutil.move(str(backup), str(path))
-        else:
-            ctx.log.warning('  WARN the backup %s is missing; %s was not restored', backup, path)
-    return True
+    return es.revert_file(entry, ctx.log)
 
 
 def describe_dir_created(entry: DirCreatedEntryDto) -> str:
     """Whether the whole tree goes or only the directory, once empty."""
-    if entry['tree']:
-        return f'delete the directory {entry["path"]} and everything in it'
-    return f'remove the directory {entry["path"]} (once empty)'
+    return es.describe_dir_created(entry)
 
 
 def revert_dir_created(ctx: es.Context, entry: DirCreatedEntryDto) -> bool:
-    """Delete the directory the installer created.
-
-    Under ~/local-llm the whole tree goes, session data included: it is the environment this
-    repository manages. Elsewhere only an empty directory is removed; one that other programs
-    filled in the meantime is kept and reported.
-    """
-    path = Path(entry['path'])
-    if not path.exists():
-        return True
-    if entry['tree']:
-        shutil.rmtree(path, onexc=_writable)
-        return True
-    try:
-        path.rmdir()
-    except OSError:
-        ctx.log.warning('  WARN %s kept: it is not empty (delete it by hand if nothing else uses it)', path)
-    return True
+    """Delete the directory the installer created: a tree under ~/local-llm whole, elsewhere once empty."""
+    return es.revert_dir_created(entry, ctx.log)
 
 
 def describe_user_env(entry: UserEnvEntryDto) -> str:
@@ -174,33 +144,17 @@ def revert_user_env(ctx: es.Context, entry: UserEnvEntryDto) -> bool:
 
 def revert_user_path(ctx: es.Context, entry: UserPathEntryDto) -> bool:
     """Remove the entry the installer prepended to the user Path."""
-    ctx.user_env.set_path_list(es.path_remove(ctx.user_env.path_list(), entry['entry']))
-    return True
+    return es.revert_user_path(entry, ctx.user_env)
 
 
 def describe_bashrc_block(entry: BashrcBlockEntryDto) -> str:
     """What happens to the .bashrc the installer wrote the alias block into."""
-    if entry['created']:
-        return f'delete {entry["path"]} (created by the installer)'
-    if entry['previous_block']:
-        return f'put the previous alias block back into {entry["path"]}'
-    return f'remove the local-llm alias block from {entry["path"]}'
+    return es.describe_bashrc_block(entry)
 
 
 def revert_bashrc_block(ctx: es.Context, entry: BashrcBlockEntryDto) -> bool:
     """Delete the .bashrc the installer created, or take its block out of the one that existed."""
-    path = Path(entry['path'])
-    if entry['created']:
-        path.unlink(missing_ok=True)
-        return True
-    if not path.is_file():
-        ctx.log.warning('  WARN %s no longer exists', path)
-        return True
-    text = path.read_text(encoding='utf-8')
-    previous = entry['previous_block']
-    restored = es.block_apply(text, previous) if previous else es.block_remove(text)
-    path.write_text(restored, encoding='utf-8', newline='\n')
-    return True
+    return es.revert_bashrc_block(entry, ctx.log)
 
 
 def revert_app_settings(ctx: es.Context, entry: AppSettingsEntryDto) -> bool:
@@ -269,6 +223,8 @@ def describe_revert(entry: JournalEntryDto) -> str:  # noqa: PLR0911  (one retur
             return f'ollama rm {entry["tag"]}'
         case 'auth-key':
             return f'remove the anthropic entry from {entry["path"]}'
+        case 'service':
+            return f"stop and delete the service '{entry['name']}'"
 
 
 def apply_revert(ctx: es.Context, entry: JournalEntryDto) -> bool:  # noqa: PLR0911  (one return per journal kind)
@@ -296,6 +252,8 @@ def apply_revert(ctx: es.Context, entry: JournalEntryDto) -> bool:  # noqa: PLR0
             return revert_model(ctx, entry)
         case 'auth-key':
             return revert_auth_key(ctx, entry)
+        case 'service':
+            return revert_service(ctx, entry)
 
 
 # ----------------------------------------------------------------------------- phases

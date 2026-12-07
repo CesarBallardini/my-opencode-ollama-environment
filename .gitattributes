@@ -2,7 +2,9 @@
 # byte for byte and verify.cmd reports any difference, and cmd.exe reads batch
 # files most reliably with CRLF. Git must therefore never convert them on
 # checkout, whatever core.autocrlf says on the machine that clones. Every
-# platform folder has its own local-llm/ tree.
+# platform folder has its own local-llm/ tree; the server also has machine/, the
+# files it copies under machine_root.
 * text=auto eol=lf
 *.cmd text eol=crlf
 **/local-llm/** -text
+windows_server/machine/** -text

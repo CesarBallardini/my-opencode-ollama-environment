@@ -8,20 +8,13 @@ from __future__ import annotations
 
 import argparse
 import contextlib
-import http
 import importlib.util
 import json
 import os
-import re
 import shutil
-import socket
 import subprocess  # nosec B404
 import sys
 import time
-import urllib.error
-import urllib.request
-from collections import Counter
-from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, cast
 
@@ -29,7 +22,16 @@ from typing import TYPE_CHECKING, cast
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'shared'))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import envsetup as es
-from envtypes import ProxyProbeDto
+from envsetup import (
+    LOOPBACK_ADDRESSES,
+    PROXY_ALLOWED_PROBE,
+    PROXY_DENIED_PROBE,
+    OutcomeDto,
+    port_open,
+    proxy_outcomes,
+    through_proxy,
+    version_in,
+)
 
 # The platform folder: this program, its configuration, templates and logs.
 HERE = Path(__file__).resolve().parent
@@ -39,22 +41,10 @@ if TYPE_CHECKING:
 
     from envtypes import BlockState, CommandRunner, EgressProxyModule, JsonValue, OutcomeStatus
 
-PROXY_DENIED_PROBE = 'https://api.openai.com'
-PROXY_ALLOWED_PROBE = 'https://docs.python.org'
 PROXY_START_SECONDS = 30
 PROXY_STOP_SECONDS = 10
 VERSION_TIMEOUT_SECONDS = 120
 OLLAMA_PORT = 11434
-LOOPBACK_ADDRESSES = ('127.0.0.1', '::1')
-
-
-@dataclass
-class OutcomeDto:
-    """One verification line: PASS, SKIP, WARN or FAIL, the check name and the detail."""
-
-    status: OutcomeStatus
-    name: str
-    detail: str
 
 
 class VerifyArgsDto(argparse.Namespace):
@@ -71,15 +61,6 @@ def ollama_exe(ctx: es.Context) -> str | None:
     if ctx.paths.ollama_exe.exists():
         return str(ctx.paths.ollama_exe)
     return shutil.which('ollama')
-
-
-def version_in(text: str) -> str | None:
-    """The first x.y.z in text, or None."""
-    match = re.search(r'(\d+\.\d+\.\d+)', text)
-    return match.group(1) if match else None
-
-
-# ----------------------------------------------------------------------------- checks
 
 
 def check_ollama(ctx: es.Context) -> list[OutcomeDto]:
@@ -253,30 +234,6 @@ def check_firewall(ctx: es.Context) -> list[OutcomeDto]:
     return results
 
 
-def port_open(port: int) -> bool:
-    """Whether something accepts connections on 127.0.0.1:port."""
-    with socket.socket() as probe:
-        probe.settimeout(0.5)
-        return probe.connect_ex(('127.0.0.1', port)) == 0
-
-
-def through_proxy(url: str) -> ProxyProbeDto:
-    """What a HEAD through the proxy met: allowed with the code, or denied or offline with the reason."""
-    proxy = f'http://127.0.0.1:{es.PROXY_PORT}'
-    opener = urllib.request.build_opener(urllib.request.ProxyHandler({'http': proxy, 'https': proxy}))
-    try:
-        # The probe URLs are the https constants above; http_request() refuses any other scheme.
-        with opener.open(es.http_request(url, 'HEAD'), timeout=20) as response:
-            return ProxyProbeDto('allowed', str(response.status))
-    except urllib.error.HTTPError as exc:
-        exc.close()
-        denied = exc.code == http.HTTPStatus.FORBIDDEN
-        return ProxyProbeDto('denied' if denied else 'allowed', str(exc.code))
-    except (urllib.error.URLError, OSError) as exc:
-        text = str(exc)
-        return ProxyProbeDto('denied' if '403' in text else 'offline', text)
-
-
 def start_proxy(ctx: es.Context, proxy: Path, uv: str) -> subprocess.Popen[bytes]:
     """Start the proxy from its installed location, detached from this console's input and output."""
     args = [uv, 'run', '--no-project', '--python', ctx.config['tools']['python_for_proxy'], 'python', '-I', str(proxy)]
@@ -299,28 +256,6 @@ def stop_process_tree(runner: CommandRunner, process: subprocess.Popen[bytes]) -
     runner.run(['taskkill', '/T', '/F', '/PID', str(process.pid)], check=False)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(timeout=PROXY_STOP_SECONDS)
-
-
-def proxy_outcomes(denied: ProxyProbeDto, allowed: ProxyProbeDto) -> list[OutcomeDto]:
-    """Outcomes for the two probes: a denied host must be refused, an allowed host must answer."""
-    denied_kind, denied_detail = denied
-    allowed_kind, allowed_detail = allowed
-    if denied_kind == 'offline' and allowed_kind == 'offline':
-        return [OutcomeDto('SKIP', 'proxy', f'offline: {allowed_detail}')]
-    results: list[OutcomeDto] = []
-    if denied_kind == 'denied':
-        results.append(OutcomeDto('PASS', 'proxy deny', f'{PROXY_DENIED_PROBE} refused ({denied_detail})'))
-    else:
-        results.append(
-            OutcomeDto('FAIL', 'proxy deny', f'{PROXY_DENIED_PROBE} not refused ({denied_kind} {denied_detail})')
-        )
-    if allowed_kind == 'allowed':
-        results.append(OutcomeDto('PASS', 'proxy allow', f'{PROXY_ALLOWED_PROBE} reachable ({allowed_detail})'))
-    elif allowed_kind == 'offline':
-        results.append(OutcomeDto('SKIP', 'proxy allow', f'offline: {allowed_detail}'))
-    else:
-        results.append(OutcomeDto('FAIL', 'proxy allow', f'{PROXY_ALLOWED_PROBE} refused'))
-    return results
 
 
 def check_proxy(ctx: es.Context) -> list[OutcomeDto]:
@@ -436,16 +371,7 @@ def check_secrets(ctx: es.Context) -> list[OutcomeDto]:
 
 def check_journal(ctx: es.Context) -> list[OutcomeDto]:
     """The install journal that uninstall.py reverts from is readable; its content is summarised."""
-    path = ctx.paths.journal
-    if not path.exists():
-        return [OutcomeDto('SKIP', 'install journal', f'{path} absent: install.py recorded no change here')]
-    try:
-        journal = es.Journal(path)
-    except es.ConfigError as exc:
-        return [OutcomeDto('FAIL', 'install journal', str(exc))]
-    counts = Counter(entry['kind'] for entry in journal.entries)
-    summary = ', '.join(f'{count} {kind}' for kind, count in sorted(counts.items()))
-    return [OutcomeDto('PASS', 'install journal', f'{len(journal.entries)} entries in {path} ({summary})')]
+    return [es.journal_outcome(ctx.paths.journal)]
 
 
 CHECKS: list[Callable[[es.Context], list[OutcomeDto]]] = [
@@ -474,11 +400,7 @@ def run_checks(ctx: es.Context) -> int:
         except Exception as exc:  # one broken check must not hide the others
             name = getattr(check, '__name__', repr(check))
             results.append(OutcomeDto('FAIL', name, f'{type(exc).__name__}: {exc}'))
-    for outcome in results:
-        ctx.log.info('%-4s %s: %s', outcome.status, outcome.name, outcome.detail)
-    counts = {status: sum(1 for r in results if r.status == status) for status in ('PASS', 'WARN', 'SKIP', 'FAIL')}
-    ctx.log.info('verify: %s', ', '.join(f'{count} {status}' for status, count in counts.items()))
-    return 1 if counts['FAIL'] else 0
+    return es.report_outcomes(results, ctx.log, 'verify')
 
 
 def build_parser() -> argparse.ArgumentParser:

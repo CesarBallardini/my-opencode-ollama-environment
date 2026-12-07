@@ -1,0 +1,51 @@
+{
+  "machine_root": "E:\\projects\\production\\local-llm",
+  "minimum_free_gb": 40,
+  "minimum_free_gb_with_optional": 70,
+  "tools": {
+    "python_for_proxy": "3.14"
+  },
+  "ollama": {
+    "version": "0.40.14",
+    "url": "https://github.com/ollama/ollama/releases/download/v0.40.14/ollama-windows-amd64.zip",
+    "zip_sha256": "65d68cade6cf6375f398b518224f8c8a15e062387f38cf477abfc848de7e7e29",
+    "server_json": { "disable_ollama_cloud": true },
+    "service_env": { "OLLAMA_FLASH_ATTENTION": "1", "OLLAMA_VULKAN": "0" }
+  },
+  "nssm": {
+    "version": "2.24-103-gdee49fc",
+    "url": "https://nssm.cc/ci/nssm-2.24-103-gdee49fc.zip",
+    "zip_sha256": "dd65d65d805ce646148d7ba18a9fcd1a1e8402f9e3822981252a6544136aad22",
+    "exe_in_zip": "nssm-2.24-103-gdee49fc/win64/nssm.exe",
+    "exe_sha256": "2900f26d2ed74f4d5db77cbccbd4f2185fcce2625a1be724120984ac2418989b"
+  },
+  "models": {
+    "pull": ["qwen3-coder:30b"],
+    "create": { "qwen3-coder-32k": "machine/qwen3-coder-32k.Modelfile" },
+    "optional_pull": ["gpt-oss:20b"],
+    "optional_create": { "gpt-oss-64k": "machine/gpt-oss-64k.Modelfile" },
+    "install_optional": false
+  },
+  "harness": {
+    "opencode": {
+      "version": "1.18.34",
+      "url": "https://github.com/sst/opencode/releases/download/v1.18.34/opencode-windows-x64.zip",
+      "zip_sha256": "8ec42ed1ad8db108052394b83ab69d0331398f761fbfff5fe50f91d65bdd3548",
+      "exe_sha256": "5283c2cd5b4285855daa97e6f7d17bf48146227cdf2a940e79e0f2b7869fd06e"
+    },
+    "claude": {
+      "version": "2.1.292",
+      "url": "https://downloads.claude.ai/claude-code-releases/2.1.292/win32-x64/claude.exe",
+      "exe_sha256": "eb95bb65955f8b1702e800815f9a2c0388a5de0f196c354c7ee1dd5cb9a2ba23"
+    }
+  },
+  "firewall": {
+    "block_harness_and_runner": true,
+    "block_ollama_server": true
+  },
+  "shell": {
+    "bashrc_aliases": true,
+    "path_wrappers": true,
+    "confidential_roots": ["%USERPROFILE%\\YOUR_CONFIDENTIAL_FOLDER"]
+  }
+}

@@ -1,10 +1,14 @@
 # Plan: this repository as the installer of the local-LLM environment
 
-Date: 2026-11-04. Source of every fact about the current machine: `2026-11-04-description.md`
+Date: 2026-11-04. Source of every fact about the current machine: `description.md`
 (referred to below as "the description"; section numbers cited without a document name are its).
 
 Status on 2026-11-04: Phases 1 to 3 are done and Phase 4 is done except for its VM and CI runs. Nothing is
 committed yet, and Phases 5 and 6 are open. Section 9 records what was run and what was not.
+
+Since 2026-12-04 the repository has a folder per platform (section 5), and a Windows Server installer is
+being written in `windows_server/`; its plan, `../windows_server/plan-windows-server.md`,
+holds the next step of the work.
 
 Goal: a person with a new Windows 11 Home laptop clones this repository, puts the secrets in place,
 runs one command, and obtains the environment described in the description, isolated as described in
@@ -283,6 +287,7 @@ installed; so must an existing `~/local-llm`, existing variables, models and rul
   | `model` | step 5: each pulled, created or copied tag | `ollama rm`, unless `--keep-models` (the entry then stays for a later run) |
   | `auth-key` | step 10, when `auth.json` existed | remove the `anthropic` entry, unless its key no longer matches `secrets.env` |
   | `firewall-rule` | step 11 | `Remove-NetFirewallRule` (admin phase, elevated once) |
+  | `service` | never here: only the Windows Server installer (`windows_server/`) creates services | stop and delete the service with `sc.exe` (admin phase) |
 
 - `uninstall.cmd` lists the reverts; `--yes` applies them, drops each reverted entry from the journal at
   once and deletes the file when nothing is left, so an interrupted uninstall resumes. An empty or absent
@@ -590,6 +595,12 @@ deletes the variable. The fake machine could have shown this, but its `Path` had
 
 Those same runs were the first real ones of several things, and they worked: the firewall integration tests on
 an elevated runner, the downloads with their SHA-256 checks, and the five firewall rules.
+
+On 2026-12-04, for the Windows Server installer, the code both platforms need moved from the programs here into
+`shared/envsetup.py`. It covers the binary download, `ensure_dir` and `record_file`, the template and shell steps,
+the reverts of the shared kinds, and the verification outcomes and proxy probes. The programs keep thin wrappers
+with the old names. No behaviour changed: ruff, pyright and the 175 tests stay green. The journal gained the
+`service` kind (section 2.9), which only the server installer records.
 
 Not run yet: a green end-to-end run in CI after those fixes, the VM driver (it needs a guest). The
 drivers' helpers and the wrappers ran for real against a temporary `--home` with

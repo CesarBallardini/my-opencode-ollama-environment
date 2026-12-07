@@ -19,7 +19,6 @@ import re
 import shutil
 import sys
 import tempfile
-import zipfile
 from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING, TypeIs
@@ -38,7 +37,7 @@ if TYPE_CHECKING:
     import subprocess  # nosec B404
     from collections.abc import Callable
 
-    from envtypes import JsonObject, JsonValue, Phase, StepName
+    from envtypes import JsonObject, Phase, StepName
 
 REACHABILITY_URLS = ('https://github.com', 'https://ollama.com', 'https://downloads.claude.ai')
 STEP_NAMES: tuple[StepName, ...] = (
@@ -92,11 +91,7 @@ class InstallArgsDto(argparse.Namespace):
 
 def read_json(path: Path) -> JsonObject | None:
     """The JSON object in path, or None when the file is absent, invalid or holds something else."""
-    try:
-        value: JsonValue = json.loads(path.read_text(encoding='utf-8'))
-    except OSError, ValueError:
-        return None
-    return value if isinstance(value, dict) else None
+    return es.read_json(path)
 
 
 def anthropic_key(auth: JsonObject) -> str | None:
@@ -178,37 +173,12 @@ def ensure_dir(ctx: es.Context, path: Path) -> None:
     written inside it later are not recorded one by one. Elsewhere the uninstaller removes the
     directory only once the files it recorded there are gone and nothing else is left.
     """
-    if path.is_dir():
-        return
-    top = path
-    while top.parent != ctx.paths.home and not top.parent.exists():
-        top = top.parent
-    path.mkdir(parents=True, exist_ok=True)
-    if top != ctx.paths.home and not ctx.journal.covers_path(top):
-        tree = top == ctx.paths.local_llm or top.is_relative_to(ctx.paths.local_llm)
-        ctx.journal.add({'kind': 'dir-created', 'path': str(top), 'tree': tree})
+    es.ensure_dir(ctx.journal, path, stop=ctx.paths.home, tree_root=ctx.paths.local_llm)
 
 
 def record_file(ctx: es.Context, path: Path) -> Path | None:
-    """Record path before it is created or replaced; an existing file is moved to the backups.
-
-    Nothing is recorded, and nothing moved, when the file or a directory above it is already in
-    the journal: the uninstaller restores or deletes it from that earlier entry. The backup
-    location is returned when a file was moved.
-    """
-    if ctx.journal.covers_path(path):
-        return None
-    backup = None
-    if path.exists():
-        ctx.paths.journal_backups.mkdir(parents=True, exist_ok=True)
-        number = len(ctx.journal.entries)
-        backup = ctx.paths.journal_backups / f'{number:04d}-{path.name}'
-        while backup.exists():
-            number += 1
-            backup = ctx.paths.journal_backups / f'{number:04d}-{path.name}'
-        shutil.move(str(path), str(backup))
-    ctx.journal.add({'kind': 'file', 'path': str(path), 'backup': None if backup is None else str(backup)})
-    return backup
+    """Record path before it is created or replaced; an existing file is moved to the backups."""
+    return es.record_file(ctx.journal, path, ctx.paths.journal_backups)
 
 
 # ----------------------------------------------------------------------------- steps
@@ -376,17 +346,7 @@ def do_app_settings(ctx: es.Context) -> None:
 
 def check_local_llm(ctx: es.Context) -> list[str]:
     """Pending: template files to copy, profile directories to create and the generated-once files."""
-    pending: list[str] = []
-    root = ctx.repo / 'local-llm'
-    for rel in es.template_files(ctx.repo):
-        dest = ctx.paths.local_llm / rel
-        if not dest.exists():
-            pending.append(f'copy {rel.as_posix()}')
-        elif es.files_differ(root / rel, dest):
-            if ctx.update_templates:
-                pending.append(f'overwrite {rel.as_posix()} (--update-templates)')
-            else:
-                ctx.log.warning('  WARN %s differs from the repository template (left unchanged)', dest)
+    pending = es.templates_pending(ctx.repo, ctx.paths.local_llm, ctx.update_templates, ctx.log)
     for directory in ctx.paths.profile_dirs:
         if not directory.is_dir():
             pending.append(f'create {directory}')
@@ -406,14 +366,14 @@ def confidential_roots_text(roots: list[str]) -> str:
 def do_local_llm(ctx: es.Context) -> None:
     """Copy the missing (or, with --update-templates, differing) templates and write the generated-once files."""
     root = ctx.repo / 'local-llm'
-    ensure_dir(ctx, ctx.paths.local_llm)
-    for rel in es.template_files(ctx.repo):
-        dest = ctx.paths.local_llm / rel
-        if not dest.exists() or (ctx.update_templates and es.files_differ(root / rel, dest)):
-            ctx.log.info('  writing %s', dest)
-            ensure_dir(ctx, dest.parent)
-            record_file(ctx, dest)
-            shutil.copy2(root / rel, dest)
+    es.templates_apply(
+        ctx.repo,
+        ctx.paths.local_llm,
+        update=ctx.update_templates,
+        journal=ctx.journal,
+        backups=ctx.paths.journal_backups,
+        log=ctx.log,
+    )
     for directory in ctx.paths.profile_dirs:
         ensure_dir(ctx, directory)
     if not ctx.paths.claude_json.exists():
@@ -450,21 +410,11 @@ def do_binaries(ctx: es.Context) -> None:
     """
     staging = Path(tempfile.mkdtemp(prefix='my-opencode-ollama-'))
     try:
-        for name, spec, dest in es.harness_binaries(ctx.config, ctx.paths):
+        for binary in es.harness_binaries(ctx.config, ctx.paths):
+            _, spec, dest = binary
             if dest.exists() and not (ctx.replace_binaries and es.sha256_file(dest) != spec['exe_sha256']):
                 continue
-            if name == 'opencode':
-                archive = staging / 'opencode-windows-x64.zip'
-                zip_sha256 = ctx.config['harness']['opencode']['zip_sha256']
-                es.download_verified(spec['url'], archive, zip_sha256, ctx.log)
-                staged = staging / 'opencode.exe'
-                with zipfile.ZipFile(archive) as bundle:
-                    staged.write_bytes(bundle.read('opencode.exe'))
-            else:
-                staged = staging / 'claude.exe'
-                es.download_verified(spec['url'], staged, spec['exe_sha256'], ctx.log)
-            if es.sha256_file(staged) != spec['exe_sha256']:
-                raise es.IntegrityError(f'{staged.name}: executable SHA-256 differs from the pinned value')
+            staged = es.stage_binary(binary, ctx.config['harness'], staging, ctx.log)
             ensure_dir(ctx, dest.parent)
             backup = record_file(ctx, dest)
             if backup is not None:
@@ -482,55 +432,26 @@ def bashrc_block(ctx: es.Context) -> str:
 
 def check_shell(ctx: es.Context) -> list[str]:
     """Pending: the .bashrc alias block and the wrappers entry at the front of the user Path."""
-    pending: list[str] = []
-    shell = ctx.config['shell']
-    if shell['bashrc_aliases']:
-        text = ctx.paths.bashrc.read_text(encoding='utf-8') if ctx.paths.bashrc.exists() else ''
-        state = es.block_state(text, bashrc_block(ctx))
-        if state == 'absent':
-            pending.append(f'append the local-llm alias block to {ctx.paths.bashrc}')
-        elif state == 'different':
-            if ctx.update_templates:
-                pending.append(f'replace the local-llm alias block in {ctx.paths.bashrc} (--update-templates)')
-            else:
-                ctx.log.warning(
-                    '  WARN the local-llm alias block in %s differs from the repository (left unchanged)',
-                    ctx.paths.bashrc,
-                )
-    if shell['path_wrappers']:
-        position = es.path_position(ctx.user_env.path_list(), es.WRAPPERS_PATH_ENTRY)
-        if position is None:
-            pending.append(f'prepend {es.WRAPPERS_PATH_ENTRY} to the user Path')
-        elif position != 0:
-            ctx.log.warning('  WARN %s is in the user Path but not first (left unchanged)', es.WRAPPERS_PATH_ENTRY)
-    return pending
+    return es.shell_pending(
+        ctx.config['shell'],
+        ctx.paths.bashrc,
+        bashrc_block(ctx),
+        ctx.user_env,
+        update=ctx.update_templates,
+        log=ctx.log,
+    )
 
 
 def do_shell(ctx: es.Context) -> None:
     """Write the alias block and prepend the wrappers directory to the user Path."""
-    shell = ctx.config['shell']
-    if shell['bashrc_aliases']:
-        existed = ctx.paths.bashrc.exists()
-        text = ctx.paths.bashrc.read_text(encoding='utf-8') if existed else ''
-        state = es.block_state(text, bashrc_block(ctx))
-        if state == 'absent' or (state == 'different' and ctx.update_templates):
-            ctx.journal.add_once(
-                {
-                    'kind': 'bashrc-block',
-                    'path': str(ctx.paths.bashrc),
-                    'created': not existed,
-                    'previous_block': es.block_text(text),
-                }
-            )
-            ctx.paths.bashrc.parent.mkdir(parents=True, exist_ok=True)
-            ctx.paths.bashrc.write_text(es.block_apply(text, bashrc_block(ctx)), encoding='utf-8', newline='\n')
-    if shell['path_wrappers']:
-        entries = ctx.user_env.path_list()
-        if es.path_position(entries, es.WRAPPERS_PATH_ENTRY) is None:
-            ctx.user_env.set_path_list(es.path_prepend(entries, es.WRAPPERS_PATH_ENTRY))
-            ctx.journal.add_once({'kind': 'user-path', 'entry': es.WRAPPERS_PATH_ENTRY})
-            ctx.user_env.broadcast()
-            ctx.user_env.refresh_process_path()
+    es.shell_apply(
+        ctx.config['shell'],
+        ctx.paths.bashrc,
+        bashrc_block(ctx),
+        ctx.user_env,
+        update=ctx.update_templates,
+        journal=ctx.journal,
+    )
 
 
 def resolved_cloud(ctx: es.Context) -> dict[str, str | None]:

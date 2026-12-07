@@ -5,7 +5,7 @@ tools off the Internet while working on source code that a non-disclosure agreem
 cloud-based LLMs. This repository turns that setup into an unattended installer. The code in this repository
 was written by Claude. The resulting setup reduces the ways code can leave the laptop but is not yet
 equivalent to an air gap: the proxy uses a deny list, and commands run by the `bash` tool of OpenCode or
-Claude Code bypass both the proxy and the firewall rules. See section 7 of `2026-11-04-description.md` before
+Claude Code bypass both the proxy and the firewall rules. See section 7 of `description.md` before
 relying on it under an NDA.
 
 Installs a local, network-restricted coding-assistant setup on a Windows 11 Home laptop: Ollama with a
@@ -14,8 +14,8 @@ proxy with a 500-domain deny list, and Windows Firewall rules that block direct 
 and the private binaries. One command performs the whole install unattended, can be re-run safely, and
 records every change it makes so that `uninstall.cmd` reverts exactly those changes and nothing else.
 
-Background and the reasoning behind every setting: `2026-11-04-description.md`. The plan this repository
-implements: `2026-11-04-plan-repo-to-install.md`.
+Background and the reasoning behind every setting: `description.md`. The plan this repository
+implements: `plan-repo-to-install.md`.
 
 Status on 2026-11-04: the tests and quality gates pass, and the real wrappers ran against a temporary
 `--home`. The full install has not yet run on a new laptop, in a VM or on CI. Section 9 of the plan has the

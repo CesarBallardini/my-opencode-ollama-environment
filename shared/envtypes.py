@@ -40,6 +40,23 @@ type StepName = Literal[
     'firewall',
 ]
 type Phase = Literal['user', 'admin']
+# The Windows Server installer: the machine scope runs once, elevated; the user scope once per user.
+type Scope = Literal['machine', 'user']
+type ServerStepName = Literal[
+    'directories',
+    'python',
+    'ollama',
+    'nssm',
+    'binaries',
+    'proxy',
+    'ollama-config',
+    'installer',
+    'services',
+    'models',
+    'firewall',
+    'local-llm',
+    'shell',
+]
 type HarnessName = Literal['opencode', 'claude']
 type BlockState = Literal['absent', 'same', 'different']
 type AppSettingsState = Literal['no-db', 'no-table', 'no-columns', 'no-row', 'same', 'different']
@@ -57,6 +74,7 @@ type JournalKind = Literal[
     'model',
     'auth-key',
     'firewall-rule',
+    'service',
 ]
 
 
@@ -145,6 +163,48 @@ class InstallConfigDto(TypedDict):
     firewall: FirewallConfigDto
     shell: ShellConfigDto
     cloud: CloudConfigDto
+
+
+class ServerOllamaConfigDto(TypedDict):
+    """The ollama section of the Windows Server install.config.json: the standalone zip and its service."""
+
+    version: str
+    url: str
+    zip_sha256: str
+    server_json: dict[str, JsonScalar]
+    service_env: dict[str, str]
+
+
+class NssmPinDto(TypedDict):
+    """The pinned NSSM service wrapper: the zip, and the executable inside it."""
+
+    version: str
+    url: str
+    zip_sha256: str
+    exe_in_zip: str
+    exe_sha256: str
+
+
+class ServerFirewallConfigDto(TypedDict):
+    """The firewall section of the Windows Server install.config.json (there is no Ollama app)."""
+
+    block_harness_and_runner: bool
+    block_ollama_server: bool
+
+
+class ServerConfigDto(TypedDict):
+    """The whole of the Windows Server install.config.json."""
+
+    machine_root: str
+    minimum_free_gb: int
+    minimum_free_gb_with_optional: int
+    tools: ToolsConfigDto
+    ollama: ServerOllamaConfigDto
+    nssm: NssmPinDto
+    models: ModelsConfigDto
+    harness: HarnessConfigDto
+    firewall: ServerFirewallConfigDto
+    shell: ShellConfigDto
 
 
 # ----------------------------------------------------------------------------- install journal
@@ -239,6 +299,13 @@ class FirewallRuleEntryDto(JournalEntryBaseDto):
     name: str
 
 
+class ServiceEntryDto(JournalEntryBaseDto):
+    """The installer created a Windows service (Windows Server, machine scope)."""
+
+    kind: Literal['service']
+    name: str
+
+
 type JournalEntryDto = (
     WingetInstallEntryDto
     | UvPythonInstallEntryDto
@@ -251,6 +318,7 @@ type JournalEntryDto = (
     | ModelEntryDto
     | AuthKeyEntryDto
     | FirewallRuleEntryDto
+    | ServiceEntryDto
 )
 
 

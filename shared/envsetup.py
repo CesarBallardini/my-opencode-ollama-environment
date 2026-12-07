@@ -12,32 +12,42 @@ import contextlib
 import ctypes
 import ctypes.wintypes as wt
 import hashlib
+import http
 import json
 import logging
 import os
 import re
 import shutil
+import socket
 import sqlite3
+import stat
 import subprocess  # nosec B404
 import sys
 import time
 import urllib.error
 import urllib.request
 import winreg
+import zipfile
+from collections import Counter
 from dataclasses import dataclass, field
 from datetime import datetime
+from pathlib import Path
 from types import UnionType
 from typing import TYPE_CHECKING, Generic, TypeVar, cast
 
-from envtypes import CommandRunner, HarnessBinaryDto, StepName, UserEnvironment
+from envtypes import CommandRunner, HarnessBinaryDto, ProxyProbeDto, StepName, UserEnvironment
 
 if TYPE_CHECKING:
-    from pathlib import Path
+    from collections.abc import Callable
 
     from envtypes import (
         AppSettingsState,
+        BashrcBlockEntryDto,
         BlockState,
+        DirCreatedEntryDto,
+        FileEntryDto,
         FirewallRuleDto,
+        HarnessConfigDto,
         InstallConfigDto,
         JournalDocumentDto,
         JournalEntryDto,
@@ -45,6 +55,10 @@ if TYPE_CHECKING:
         JsonObject,
         JsonScalar,
         JsonValue,
+        OutcomeStatus,
+        ServerConfigDto,
+        ShellConfigDto,
+        UserPathEntryDto,
     )
 
 SECRETS_DIR_NAME = 'my-opencode-ollama-environment'
@@ -65,6 +79,16 @@ BROAD_SIDS = {
     'S-1-5-32-545': 'Users',
     'S-1-5-11': 'Authenticated Users',
 }
+SID_SYSTEM = 'S-1-5-18'
+SID_LOCAL_SERVICE = 'S-1-5-19'
+SID_ADMINISTRATORS = 'S-1-5-32-544'
+SID_USERS = 'S-1-5-32-545'
+# FileSystemRights that let a principal change a file or directory: write and append data, delete,
+# change the permissions or the owner, and the generic write and all rights.
+ACL_WRITE_MASK = 0x500D0006
+# The process exits with this code when a service is unknown (sc.exe: ERROR_SERVICE_DOES_NOT_EXIST).
+ERROR_SERVICE_DOES_NOT_EXIST = 1060
+SERVICE_STOP_SECONDS = 30
 
 RULE_OPENCODE = 'local-llm: opencode direct outbound'
 RULE_CLAUDE = 'local-llm: claude direct outbound'
@@ -153,6 +177,25 @@ CONFIG_SCHEMA: dict[str, Schema] = {
     'shell': {'bashrc_aliases': bool, 'path_wrappers': bool, 'confidential_roots': ListOf(str)},
     'cloud': {'install_harnesses': bool, 'winget': MapOf(str)},
 }
+# The Windows Server install.config.json: one machine-wide installation under machine_root.
+SERVER_CONFIG_SCHEMA: dict[str, Schema] = {
+    'machine_root': str,
+    'minimum_free_gb': int,
+    'minimum_free_gb_with_optional': int,
+    'tools': {'python_for_proxy': str},
+    'ollama': {
+        'version': str,
+        'url': str,
+        'zip_sha256': str,
+        'server_json': MapOf(JSON_SCALAR),
+        'service_env': MapOf(str),
+    },
+    'nssm': {'version': str, 'url': str, 'zip_sha256': str, 'exe_in_zip': str, 'exe_sha256': str},
+    'models': CONFIG_SCHEMA['models'],
+    'harness': CONFIG_SCHEMA['harness'],
+    'firewall': {'block_harness_and_runner': bool, 'block_ollama_server': bool},
+    'shell': CONFIG_SCHEMA['shell'],
+}
 
 
 def _validate_object(value: JsonObject, schema: dict[str, Schema], prefix: str) -> None:
@@ -197,14 +240,25 @@ def validate_config(value: JsonValue, schema: Schema, prefix: str = '') -> None:
         _validate_leaf(value, schema, prefix)
 
 
-def load_config(path: Path) -> InstallConfigDto:
-    """Read and validate install.config.json."""
+def _read_config(path: Path, schema: dict[str, Schema]) -> JsonValue:
+    """The JSON in path, once it has been validated against schema."""
     try:
         config: JsonValue = json.loads(path.read_text(encoding='utf-8'))
     except (OSError, ValueError) as exc:
         raise ConfigError(f'cannot read {path}: {exc}') from exc
-    validate_config(config, CONFIG_SCHEMA)
-    return cast('InstallConfigDto', config)  # the validation above is what makes this true
+    validate_config(config, schema)
+    return config
+
+
+def load_config(path: Path) -> InstallConfigDto:
+    """Read and validate install.config.json."""
+    return cast('InstallConfigDto', _read_config(path, CONFIG_SCHEMA))  # the validation is what makes this true
+
+
+def load_server_config(path: Path) -> ServerConfigDto:
+    """Read and validate the Windows Server install.config.json."""
+    config = _read_config(path, SERVER_CONFIG_SCHEMA)
+    return cast('ServerConfigDto', config)  # the validation is what makes this true
 
 
 def read_secrets(path: Path) -> dict[str, str]:
@@ -377,11 +431,35 @@ def required_tags(config: InstallConfigDto) -> list[str]:
 
 def harness_binaries(config: InstallConfigDto, paths: Paths) -> list[HarnessBinaryDto]:
     """The two private harness binaries: their pins and destinations."""
-    harness = config['harness']
+    return pinned_binaries(config['harness'], paths.opencode_private_exe, paths.claude_private_exe)
+
+
+def pinned_binaries(harness: HarnessConfigDto, opencode: Path, claude: Path) -> list[HarnessBinaryDto]:
+    """The two private harness binaries of the harness pins, going to opencode and claude."""
     return [
-        HarnessBinaryDto('opencode', harness['opencode'], paths.opencode_private_exe),
-        HarnessBinaryDto('claude', harness['claude'], paths.claude_private_exe),
+        HarnessBinaryDto('opencode', harness['opencode'], opencode),
+        HarnessBinaryDto('claude', harness['claude'], claude),
     ]
+
+
+def stage_binary(binary: HarnessBinaryDto, harness: HarnessConfigDto, staging: Path, log: logging.Logger) -> Path:
+    """Download one pinned harness binary into staging and verify it; the staged executable.
+
+    OpenCode is published inside a zip: the archive and the executable in it are both checked.
+    """
+    name, pin, _ = binary
+    if name == 'opencode':
+        archive = staging / 'opencode-windows-x64.zip'
+        download_verified(pin['url'], archive, harness['opencode']['zip_sha256'], log)
+        staged = staging / 'opencode.exe'
+        with zipfile.ZipFile(archive) as bundle:
+            staged.write_bytes(bundle.read('opencode.exe'))
+    else:
+        staged = staging / 'claude.exe'
+        download_verified(pin['url'], staged, pin['exe_sha256'], log)
+    if sha256_file(staged) != pin['exe_sha256']:
+        raise IntegrityError(f'{staged.name}: executable SHA-256 differs from the pinned value')
+    return staged
 
 
 def template_files(repo: Path) -> list[Path]:
@@ -833,6 +911,11 @@ def windows_build() -> int:
     return sys.getwindowsversion().build if is_windows() else 0
 
 
+def windows_product_type() -> int:
+    """1 for a workstation, 2 for a domain controller, 3 for a server; 0 elsewhere."""
+    return sys.getwindowsversion().product_type if is_windows() else 0
+
+
 def is_admin() -> bool:  # pragma: no cover  (asks the live token)
     """Whether this process is elevated."""
     try:
@@ -932,6 +1015,65 @@ def restrict_acl(runner: CommandRunner, path: Path, username: str) -> None:
     """
     broad = [f'*{sid}' for sid in sorted(BROAD_SIDS)]
     runner.run(['icacls', str(path), '/inheritance:r', '/remove:g', *broad, '/grant:r', f'{username}:(R,W)'])
+
+
+def protect_dir(runner: CommandRunner, path: Path, writers: list[str], readers: list[str]) -> None:
+    """Give path an explicit ACL of its own: full control to writers, read and execute to readers.
+
+    Inheritance is cut, so whatever the parent allows (a data volume lets Authenticated Users modify)
+    no longer applies; files and folders created inside later inherit these entries.
+    """
+    grants = [f'*{sid}:(OI)(CI)F' for sid in writers] + [f'*{sid}:(OI)(CI)RX' for sid in readers]
+    runner.run(['icacls', str(path), '/inheritance:r', '/grant:r', *grants])
+
+
+def grant_modify(runner: CommandRunner, path: Path, sid: str) -> None:
+    """Add modify rights for sid on path, inherited by what is inside when path is a directory."""
+    inherit = '(OI)(CI)' if path.is_dir() else ''
+    runner.run(['icacls', str(path), '/grant', f'*{sid}:{inherit}M'])
+
+
+def protect_file(runner: CommandRunner, path: Path, writers: list[str], modifiers: list[str]) -> None:
+    """Give the file path an ACL of its own: full control to writers, modify to modifiers, nobody else."""
+    grants = [f'*{sid}:F' for sid in writers] + [f'*{sid}:M' for sid in modifiers]
+    runner.run(['icacls', str(path), '/inheritance:r', '/grant:r', *grants])
+
+
+def acl_writer_sids(runner: CommandRunner, path: Path) -> set[str]:
+    """The SIDs that an allow entry on path lets change it (see ACL_WRITE_MASK)."""
+    script = (
+        f'(Get-Acl -LiteralPath {ps_quote(str(path))}).Access | Where-Object {{ '
+        f"$_.AccessControlType -eq 'Allow' -and (([int64]$_.FileSystemRights) -band {ACL_WRITE_MASK}) }} "
+        '| ForEach-Object { try { '
+        '$_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } '
+        'catch { [string]$_.IdentityReference } }'
+    )
+    return {line.strip() for line in runner.powershell(script).splitlines() if line.strip()}
+
+
+# ----------------------------------------------------------------------------- Windows services
+
+
+def service_exists(runner: CommandRunner, name: str) -> bool:
+    """Whether a Windows service called name exists."""
+    return runner.run(['sc.exe', 'query', name], check=False).returncode != ERROR_SERVICE_DOES_NOT_EXIST
+
+
+def service_running(runner: CommandRunner, name: str) -> bool:
+    """Whether the service called name is running."""
+    completed = runner.run(['sc.exe', 'query', name], check=False)
+    return completed.returncode == 0 and 'RUNNING' in completed.stdout
+
+
+def remove_service(runner: CommandRunner, name: str) -> None:
+    """Stop the service called name, wait for it to stop, and delete it; an absent service is not an error."""
+    if not service_exists(runner, name):
+        return
+    runner.run(['sc.exe', 'stop', name], check=False)
+    deadline = time.monotonic() + SERVICE_STOP_SECONDS
+    while service_running(runner, name) and time.monotonic() < deadline:
+        time.sleep(1)
+    runner.run(['sc.exe', 'delete', name], check=False)
 
 
 # ----------------------------------------------------------------------------- Ollama
@@ -1104,6 +1246,7 @@ JOURNAL_SCHEMAS: dict[JournalKind, dict[str, Schema]] = {
     'model': {**_RECORDED, 'tag': str},
     'auth-key': {**_RECORDED, 'path': str},
     'firewall-rule': {**_RECORDED, 'name': str},
+    'service': {**_RECORDED, 'name': str},
 }
 # The key that names the changed item: a second change to the same item is not a new record.
 JOURNAL_IDENTITY: dict[JournalKind, str] = {
@@ -1118,6 +1261,7 @@ JOURNAL_IDENTITY: dict[JournalKind, str] = {
     'model': 'tag',
     'auth-key': 'path',
     'firewall-rule': 'name',
+    'service': 'name',
 }
 
 
@@ -1207,6 +1351,324 @@ class Journal:
             entry['kind'] == 'dir-created' and entry['tree'] and path.is_relative_to(entry['path'])
             for entry in self.entries
         )
+
+
+def ensure_dir(journal: Journal, path: Path, *, stop: Path, tree_root: Path) -> None:
+    """Create path and its parents, recording the topmost directory that did not exist.
+
+    The search for that directory stops at stop, which is never recorded. Inside tree_root the record
+    marks a tree: the uninstaller deletes it whole, so the files written inside it later are not
+    recorded one by one. Elsewhere the uninstaller removes the directory only once the files it
+    recorded there are gone and nothing else is left.
+    """
+    if path.is_dir():
+        return
+    top = path
+    while top.parent != stop and not top.parent.exists():
+        top = top.parent
+    path.mkdir(parents=True, exist_ok=True)
+    if top != stop and not journal.covers_path(top):
+        journal.add({'kind': 'dir-created', 'path': str(top), 'tree': top.is_relative_to(tree_root)})
+
+
+def record_file(journal: Journal, path: Path, backups: Path) -> Path | None:
+    """Record path before it is created or replaced; an existing file is moved to backups.
+
+    Nothing is recorded, and nothing moved, when the file or a directory above it is already in
+    the journal: the uninstaller restores or deletes it from that earlier entry. The backup
+    location is returned when a file was moved.
+    """
+    if journal.covers_path(path):
+        return None
+    backup = None
+    if path.exists():
+        backups.mkdir(parents=True, exist_ok=True)
+        number = len(journal.entries)
+        backup = backups / f'{number:04d}-{path.name}'
+        while backup.exists():
+            number += 1
+            backup = backups / f'{number:04d}-{path.name}'
+        shutil.move(str(path), str(backup))
+    journal.add({'kind': 'file', 'path': str(path), 'backup': None if backup is None else str(backup)})
+    return backup
+
+
+def read_json(path: Path) -> JsonObject | None:
+    """The JSON object in path, or None when the file is absent, invalid or holds something else."""
+    try:
+        value: JsonValue = json.loads(path.read_text(encoding='utf-8'))
+    except OSError, ValueError:
+        return None
+    return value if isinstance(value, dict) else None
+
+
+# ----------------------------------------------------------------------------- steps both installers share
+
+
+def templates_pending(repo: Path, dest: Path, update: bool, log: logging.Logger) -> list[str]:
+    """Pending: the templates under repo/local-llm that dest lacks, or that differ when update is set."""
+    root = repo / 'local-llm'
+    pending: list[str] = []
+    for rel in template_files(repo):
+        target = dest / rel
+        if not target.exists():
+            pending.append(f'copy {rel.as_posix()}')
+        elif files_differ(root / rel, target):
+            if update:
+                pending.append(f'overwrite {rel.as_posix()} (--update-templates)')
+            else:
+                log.warning('  WARN %s differs from the repository template (left unchanged)', target)
+    return pending
+
+
+def templates_apply(  # noqa: PLR0913  (the journal and its two locations travel together)
+    repo: Path, dest: Path, *, update: bool, journal: Journal, backups: Path, log: logging.Logger
+) -> None:
+    """Copy the missing templates into dest, and the differing ones when update is set.
+
+    dest is a tree the installer owns: created as one, so the uninstaller deletes it whole.
+    """
+    root = repo / 'local-llm'
+    ensure_dir(journal, dest, stop=dest.parent, tree_root=dest)
+    for rel in template_files(repo):
+        target = dest / rel
+        if not target.exists() or (update and files_differ(root / rel, target)):
+            log.info('  writing %s', target)
+            ensure_dir(journal, target.parent, stop=dest.parent, tree_root=dest)
+            record_file(journal, target, backups)
+            shutil.copy2(root / rel, target)
+
+
+def shell_pending(  # noqa: PLR0913  (each argument is one input of the comparison)
+    shell: ShellConfigDto, bashrc: Path, block: str, user_env: UserEnvironment, *, update: bool, log: logging.Logger
+) -> list[str]:
+    """Pending: the .bashrc alias block and the wrappers entry at the front of the user Path."""
+    pending: list[str] = []
+    if shell['bashrc_aliases']:
+        text = bashrc.read_text(encoding='utf-8') if bashrc.exists() else ''
+        state = block_state(text, block)
+        if state == 'absent':
+            pending.append(f'append the local-llm alias block to {bashrc}')
+        elif state == 'different':
+            if update:
+                pending.append(f'replace the local-llm alias block in {bashrc} (--update-templates)')
+            else:
+                log.warning(
+                    '  WARN the local-llm alias block in %s differs from the repository (left unchanged)', bashrc
+                )
+    if shell['path_wrappers']:
+        position = path_position(user_env.path_list(), WRAPPERS_PATH_ENTRY)
+        if position is None:
+            pending.append(f'prepend {WRAPPERS_PATH_ENTRY} to the user Path')
+        elif position != 0:
+            log.warning('  WARN %s is in the user Path but not first (left unchanged)', WRAPPERS_PATH_ENTRY)
+    return pending
+
+
+def shell_apply(  # noqa: PLR0913  (each argument is one input of the change)
+    shell: ShellConfigDto, bashrc: Path, block: str, user_env: UserEnvironment, *, update: bool, journal: Journal
+) -> None:
+    """Write the alias block and prepend the wrappers directory to the user Path."""
+    if shell['bashrc_aliases']:
+        existed = bashrc.exists()
+        text = bashrc.read_text(encoding='utf-8') if existed else ''
+        state = block_state(text, block)
+        if state == 'absent' or (state == 'different' and update):
+            journal.add_once(
+                {
+                    'kind': 'bashrc-block',
+                    'path': str(bashrc),
+                    'created': not existed,
+                    'previous_block': block_text(text),
+                }
+            )
+            bashrc.parent.mkdir(parents=True, exist_ok=True)
+            bashrc.write_text(block_apply(text, block), encoding='utf-8', newline='\n')
+    if shell['path_wrappers']:
+        entries = user_env.path_list()
+        if path_position(entries, WRAPPERS_PATH_ENTRY) is None:
+            user_env.set_path_list(path_prepend(entries, WRAPPERS_PATH_ENTRY))
+            journal.add_once({'kind': 'user-path', 'entry': WRAPPERS_PATH_ENTRY})
+            user_env.broadcast()
+            user_env.refresh_process_path()
+
+
+# ----------------------------------------------------------------------------- reverts both installers share
+
+
+def _writable(function: Callable[[str], None], path: str, _exc_info: BaseException) -> None:
+    os.chmod(path, stat.S_IWRITE)
+    function(path)
+
+
+def describe_file(entry: FileEntryDto) -> str:
+    """'delete' for a file the installer created, 'restore' for one it replaced."""
+    if entry['backup']:
+        return f'restore {entry["path"]} from {entry["backup"]}'
+    return f'delete {entry["path"]}'
+
+
+def revert_file(entry: FileEntryDto, log: logging.Logger) -> bool:
+    """Delete the file the installer wrote and put the replaced one back when there was one."""
+    path = Path(entry['path'])
+    if path.is_file():
+        path.unlink()
+    if entry['backup']:
+        backup = Path(entry['backup'])
+        if backup.is_file():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            shutil.move(str(backup), str(path))
+        else:
+            log.warning('  WARN the backup %s is missing; %s was not restored', backup, path)
+    return True
+
+
+def describe_dir_created(entry: DirCreatedEntryDto) -> str:
+    """Whether the whole tree goes or only the directory, once empty."""
+    if entry['tree']:
+        return f'delete the directory {entry["path"]} and everything in it'
+    return f'remove the directory {entry["path"]} (once empty)'
+
+
+def revert_dir_created(entry: DirCreatedEntryDto, log: logging.Logger) -> bool:
+    """Delete the directory the installer created.
+
+    A tree goes whole, session data included: it is the environment this repository manages.
+    Otherwise only an empty directory is removed; one that other programs filled in the meantime is
+    kept and reported.
+    """
+    path = Path(entry['path'])
+    if not path.exists():
+        return True
+    if entry['tree']:
+        shutil.rmtree(path, onexc=_writable)
+        return True
+    try:
+        path.rmdir()
+    except OSError:
+        log.warning('  WARN %s kept: it is not empty (delete it by hand if nothing else uses it)', path)
+    return True
+
+
+def revert_user_path(entry: UserPathEntryDto, user_env: UserEnvironment) -> bool:
+    """Remove the entry the installer prepended to the user Path."""
+    user_env.set_path_list(path_remove(user_env.path_list(), entry['entry']))
+    return True
+
+
+def describe_bashrc_block(entry: BashrcBlockEntryDto) -> str:
+    """What happens to the .bashrc the installer wrote the alias block into."""
+    if entry['created']:
+        return f'delete {entry["path"]} (created by the installer)'
+    if entry['previous_block']:
+        return f'put the previous alias block back into {entry["path"]}'
+    return f'remove the local-llm alias block from {entry["path"]}'
+
+
+def revert_bashrc_block(entry: BashrcBlockEntryDto, log: logging.Logger) -> bool:
+    """Delete the .bashrc the installer created, or take its block out of the one that existed."""
+    path = Path(entry['path'])
+    if entry['created']:
+        path.unlink(missing_ok=True)
+        return True
+    if not path.is_file():
+        log.warning('  WARN %s no longer exists', path)
+        return True
+    text = path.read_text(encoding='utf-8')
+    previous = entry['previous_block']
+    restored = block_apply(text, previous) if previous else block_remove(text)
+    path.write_text(restored, encoding='utf-8', newline='\n')
+    return True
+
+
+# ----------------------------------------------------------------------------- verification outcomes
+
+PROXY_DENIED_PROBE = 'https://api.openai.com'
+PROXY_ALLOWED_PROBE = 'https://docs.python.org'
+LOOPBACK_ADDRESSES = ('127.0.0.1', '::1')
+
+
+@dataclass
+class OutcomeDto:
+    """One verification line: PASS, SKIP, WARN or FAIL, the check name and the detail."""
+
+    status: OutcomeStatus
+    name: str
+    detail: str
+
+
+def report_outcomes(results: list[OutcomeDto], log: logging.Logger, title: str) -> int:
+    """Print one line per outcome and a summary under title; 1 when any FAIL."""
+    for outcome in results:
+        log.info('%-4s %s: %s', outcome.status, outcome.name, outcome.detail)
+    counts = {status: sum(1 for r in results if r.status == status) for status in ('PASS', 'WARN', 'SKIP', 'FAIL')}
+    log.info('%s: %s', title, ', '.join(f'{count} {status}' for status, count in counts.items()))
+    return 1 if counts['FAIL'] else 0
+
+
+def version_in(text: str) -> str | None:
+    """The first x.y.z in text, or None."""
+    match = re.search(r'(\d+\.\d+\.\d+)', text)
+    return match.group(1) if match else None
+
+
+def port_open(port: int) -> bool:
+    """Whether something accepts connections on 127.0.0.1:port."""
+    with socket.socket() as probe:
+        probe.settimeout(0.5)
+        return probe.connect_ex(('127.0.0.1', port)) == 0
+
+
+def through_proxy(url: str) -> ProxyProbeDto:
+    """What a HEAD through the proxy met: allowed with the code, or denied or offline with the reason."""
+    proxy = f'http://127.0.0.1:{PROXY_PORT}'
+    opener = urllib.request.build_opener(urllib.request.ProxyHandler({'http': proxy, 'https': proxy}))
+    try:
+        # The probe URLs are the https constants above; http_request() refuses any other scheme.
+        with opener.open(http_request(url, 'HEAD'), timeout=20) as response:
+            return ProxyProbeDto('allowed', str(response.status))
+    except urllib.error.HTTPError as exc:
+        exc.close()
+        denied = exc.code == http.HTTPStatus.FORBIDDEN
+        return ProxyProbeDto('denied' if denied else 'allowed', str(exc.code))
+    except (urllib.error.URLError, OSError) as exc:
+        text = str(exc)
+        return ProxyProbeDto('denied' if '403' in text else 'offline', text)
+
+
+def proxy_outcomes(denied: ProxyProbeDto, allowed: ProxyProbeDto) -> list[OutcomeDto]:
+    """Outcomes for the two probes: a denied host must be refused, an allowed host must answer."""
+    denied_kind, denied_detail = denied
+    allowed_kind, allowed_detail = allowed
+    if denied_kind == 'offline' and allowed_kind == 'offline':
+        return [OutcomeDto('SKIP', 'proxy', f'offline: {allowed_detail}')]
+    results: list[OutcomeDto] = []
+    if denied_kind == 'denied':
+        results.append(OutcomeDto('PASS', 'proxy deny', f'{PROXY_DENIED_PROBE} refused ({denied_detail})'))
+    else:
+        results.append(
+            OutcomeDto('FAIL', 'proxy deny', f'{PROXY_DENIED_PROBE} not refused ({denied_kind} {denied_detail})')
+        )
+    if allowed_kind == 'allowed':
+        results.append(OutcomeDto('PASS', 'proxy allow', f'{PROXY_ALLOWED_PROBE} reachable ({allowed_detail})'))
+    elif allowed_kind == 'offline':
+        results.append(OutcomeDto('SKIP', 'proxy allow', f'offline: {allowed_detail}'))
+    else:
+        results.append(OutcomeDto('FAIL', 'proxy allow', f'{PROXY_ALLOWED_PROBE} refused'))
+    return results
+
+
+def journal_outcome(path: Path) -> OutcomeDto:
+    """The install journal at path is readable; its content is summarised."""
+    if not path.exists():
+        return OutcomeDto('SKIP', 'install journal', f'{path} absent: the installer recorded no change here')
+    try:
+        journal = Journal(path)
+    except ConfigError as exc:
+        return OutcomeDto('FAIL', 'install journal', str(exc))
+    counts = Counter(entry['kind'] for entry in journal.entries)
+    summary = ', '.join(f'{count} {kind}' for kind, count in sorted(counts.items()))
+    return OutcomeDto('PASS', 'install journal', f'{len(journal.entries)} entries in {path} ({summary})')
 
 
 # ----------------------------------------------------------------------------- shared context
