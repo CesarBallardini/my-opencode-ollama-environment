@@ -82,6 +82,17 @@ STEP_NAMES: tuple[ServerStepName, ...] = MACHINE_STEP_NAMES + USER_STEP_NAMES
 INSTALLER_EXCLUDED = ('logs', '__pycache__')
 # The files of the egress proxy, in this folder's machine/ directory.
 PROXY_FILES = ('egress_proxy.py', 'egress-denylist.txt')
+SID_TRUSTED_INSTALLER = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
+# CREATOR OWNER holds its rights on an inherit-only entry: they go to whoever creates a child, not to it.
+SID_CREATOR_OWNER = 'S-1-3-0'
+# Who may change a folder above machine_root without letting anyone else rename it away.
+PARENT_WRITERS = frozenset({es.SID_SYSTEM, es.SID_ADMINISTRATORS, SID_TRUSTED_INSTALLER, SID_CREATOR_OWNER})
+# Names for the broad SIDs a report is likely to show.
+SID_NAMES = {
+    es.SID_USERS: r'BUILTIN\Users',
+    'S-1-5-11': r'NT AUTHORITY\Authenticated Users',
+    'S-1-1-0': 'Everyone',
+}
 
 
 class PreflightError(Exception):
@@ -918,8 +929,10 @@ def machine_preflight(ctx: ServerContext) -> None:
     if not ctx.dry_run and not machine.ollama_exe.exists():
         problems.extend(f'{url} is unreachable' for url in REACHABILITY_URLS if not es.reachable(url))
     problems += disk_problems(ctx)
-    for profile in firewall_profiles_ignoring_local_rules(ctx.runner):
-        ctx.log.warning('  WARN %s', profile)
+    for outcome in firewall_profiles_ignoring_local_rules(ctx.runner):
+        ctx.log.warning('  WARN %s', outcome.detail)
+    for problem in parent_writer_problems(ctx):
+        ctx.log.warning('  WARN %s', problem)
     if problems:
         raise PreflightError('\n'.join(problems))
     ctx.log.info('  ok')
@@ -943,23 +956,46 @@ def disk_problems(ctx: ServerContext) -> list[str]:
     return []
 
 
-def firewall_profiles_ignoring_local_rules(runner: CommandRunner) -> list[str]:
-    """Why the effective policy would not apply the local rules: a profile is off, or Group Policy ignores them."""
+def firewall_profiles_ignoring_local_rules(runner: CommandRunner) -> list[es.OutcomeDto]:
+    """Why the effective policy would not apply the local rules.
+
+    A profile that is off is a WARN: no adapter may use it. Group Policy ignoring the local rules on a
+    profile is a FAIL: the block rules exist and do nothing.
+    """
     out = runner.powershell(
         'Get-NetFirewallProfile -PolicyStore ActiveStore | ForEach-Object { '
         "'{0}|{1}|{2}' -f $_.Name, $_.Enabled, $_.AllowLocalFirewallRules }"
     )
-    problems: list[str] = []
+    problems: list[es.OutcomeDto] = []
     for line in out.splitlines():
         if line.count('|') != 2:  # noqa: PLR2004  (three fields)
             continue
         name, enabled, local_rules = (part.strip() for part in line.split('|'))
         if enabled == 'False':
-            problems.append(f'the {name} firewall profile is off: no block rule applies on it')
-        if local_rules == 'False':
             problems.append(
-                f'Group Policy ignores local firewall rules on the {name} profile; the block rules do nothing'
+                es.OutcomeDto('WARN', 'firewall profile', f'the {name} profile is off: no block rule applies on it')
             )
+        if local_rules == 'False':
+            detail = f'Group Policy ignores local firewall rules on the {name} profile; the block rules do nothing'
+            problems.append(es.OutcomeDto('FAIL', 'firewall profile', detail))
+    return problems
+
+
+def parent_writer_problems(ctx: ServerContext) -> list[str]:
+    """The folders above machine_root, the drive included, that anyone besides PARENT_WRITERS can change.
+
+    Whoever can rename one of them can rebuild the path with programs of their own, which the services
+    then run for every user; the ACL inside the root cannot prevent it (docs/host-manual-install.md,
+    section 17).
+    """
+    problems: list[str] = []
+    for parent in ctx.machine.root.parents:
+        if not parent.exists():
+            continue
+        extra = sorted(es.acl_writer_sids(ctx.runner, parent) - PARENT_WRITERS)
+        if extra:
+            who = ', '.join(f'{SID_NAMES[sid]} ({sid})' if sid in SID_NAMES else sid for sid in extra)
+            problems.append(f'{parent} can be renamed by {who}: see section 17 of docs/host-manual-install.md')
     return problems
 
 

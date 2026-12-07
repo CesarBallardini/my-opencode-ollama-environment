@@ -1,5 +1,5 @@
 {
-  "include": ["shared/envtypes.py", "shared/envsetup.py", "windows11/install.py", "windows11/verify.py", "windows11/uninstall.py", "windows11/ollama_pull.py", "windows_server/server_install.py", "tests"],
+  "include": ["shared/envtypes.py", "shared/envsetup.py", "windows11/install.py", "windows11/verify.py", "windows11/uninstall.py", "windows11/ollama_pull.py", "windows_server/server_install.py", "windows_server/server_verify.py", "tests"],
   "exclude": ["**/__pycache__", ".venv", "**/local-llm", "windows_server/machine"],
   "extraPaths": ["shared", "windows11", "windows_server"],
   "venvPath": ".",
@@ -7,7 +7,7 @@
   "pythonVersion": "3.14",
   "pythonPlatform": "Windows",
   "typeCheckingMode": "standard",
-  "strict": ["shared/envtypes.py", "shared/envsetup.py", "windows11/install.py", "windows11/verify.py", "windows11/uninstall.py", "windows11/ollama_pull.py", "windows_server/server_install.py"],
+  "strict": ["shared/envtypes.py", "shared/envsetup.py", "windows11/install.py", "windows11/verify.py", "windows11/uninstall.py", "windows11/ollama_pull.py", "windows_server/server_install.py", "windows_server/server_verify.py"],
   "reportUnusedImport": "error",
   "reportOptionalMemberAccess": "error",
   "reportIncompatibleMethodOverride": "error"

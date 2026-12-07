@@ -5,8 +5,8 @@ cited below as "the Windows 11 plan") are the starting point; this document reco
 
 ## Next step
 
-Branch `refactor/platform-folders`, none of this work committed yet (PR 1 is commit `52e900a`). Pick up at
-the first unticked step. Each step can be finished and checked on its own; tick it here when it is done.
+Branch `feat/windows-server`, pull request #9; the user commits. Pick up at the first unticked step. Each
+step can be finished and checked on its own; tick it here when it is done.
 
 1. [x] **Bring `windows_server/` under the gates.** Done 2026-12-07.
    - `windows_server/server_install.py` is in ruff's `src`, and in pyright (`include`, `strict`,
@@ -15,8 +15,8 @@ the first unticked step. Each step can be finished and checked on its own; tick 
      `.coveragerc`, pre-commit, and `.gitattributes` (`-text`). bandit takes the bare name `machine`,
      because a path with a slash does not match on Windows.
    - ruff, ruff format and bandit are clean, and the 175 tests pass.
-   - pyright and pyrefly each report one error: `import server_verify` in `server_install.main`. Step 3
-     clears it.
+   - pyright and pyrefly reported one error, `import server_verify` in `server_install.main`, until step 3
+     cleared it.
 2. [ ] **Protect `machine_root` itself, and check the folders above it, in `server_install.py`.** Found on
    2026-12-07 on the target server: the root inherits `BUILTIN\Users:(OI)(CI)(F)` from
    `E:\projects\production`. Full control of the root lets any user rename a protected folder inside it (say
@@ -29,14 +29,18 @@ the first unticked step. Each step can be finished and checked on its own; tick 
    - A root that existed before the install gets its previous ACL recorded, as SDDL, in a new journal kind
      `acl`, and the uninstaller puts it back. Follow the four steps of "Recording a new kind of change" in
      `CLAUDE.md`.
-   - Preflight: every folder above the root, the drive included, grants write, delete or delete-child rights
-     to SYSTEM, Administrators and TrustedInstaller only. On the target server, `E:\projects` and
+   - Done (2026-12-07, with step 3): `parent_writer_problems` reports every folder above the root, the
+     drive included, that grants write, delete or delete-child rights to anyone but SYSTEM, Administrators,
+     TrustedInstaller and CREATOR OWNER; the preflight logs it as WARN and `server_verify.py` reports it.
+     The intent, kept for the record: grant those rights to SYSTEM, Administrators and TrustedInstaller only. On the target server, `E:\projects` and
      `E:\projects\production` give `BUILTIN\Users` inherited full control, and that risk is accepted (S10):
      report it as a WARN that points to section 17 of `docs/host-manual-install.md`, not as a stop.
      `server_verify.py` reports the same WARN.
    - Update sections 3, 4.3, 5 and 8 of this plan.
-3. [ ] **Write `windows_server/server_verify.py`** with `run_checks(ctx, scope) -> int`.
-   `server_install.main` already imports it, so the installer cannot finish a real run without it.
+3. [x] **Write `windows_server/server_verify.py`** with `run_checks(ctx, scope) -> int`. Done 2026-12-07,
+   before step 2, because CI failed on its missing import. Section 4.5 lists the checks;
+   `tests/test_server_verify.py` covers them (12 tests, the module at 100 %). Still to do in step 5: the
+   Modelfile parameters of the created tags, which Windows 11 compares and the server does not yet.
    - Machine checks: the two services exist, run, and run as LocalService; the Ollama version and its
      loopback-only listener; the ACLs of section 3; `server.json`; the models; the firewall rules; Group
      Policy; the proxy probes (`es.proxy_outcomes`); the machine journal.
@@ -250,6 +254,26 @@ Later:
 - Removal: each user runs `uninstall-user.cmd --yes`, then the administrator runs
   `uninstall-machine.cmd --yes` from the clone, elevated. Without `--yes` both only list what they
   would revert.
+
+### 4.5 Verification (`server_verify.py`, `verify.cmd`)
+
+Read-only. `--scope machine` or `--scope user`; without it, both from an elevated console, the user checks
+otherwise. The installer runs the checks of its own scope at the end of a run.
+
+| Group | Check | FAIL | WARN |
+|---|---|---|---|
+| Shared | both services exist and run | a service missing or stopped | |
+| Shared | Ollama's API: the pinned version, on loopback only | no answer, another version, another address | |
+| Shared | the proxy service: a denied host refused, an allowed host answering | nothing on port 8899, a wrong answer | |
+| Machine | every machine step of section 4.1 | anything pending | |
+| Machine | the settings of both services, LocalService included | a setting differs | |
+| Machine | the firewall rules | a rule missing | a rule differs |
+| Machine | the firewall profiles | Group Policy ignores local rules | a profile is off |
+| Machine | the folders above the root (S10) | | someone else can rename one |
+| Machine | the machine journal | unreadable | |
+| User | every user step of section 4.2 | anything pending | |
+| User | `opencode` and `claude` resolve to the wrappers | | another one comes first |
+| User | the user journal | unreadable | |
 
 ## 5. Journals
 
