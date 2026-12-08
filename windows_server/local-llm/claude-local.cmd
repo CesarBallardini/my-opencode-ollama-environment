@@ -1,7 +1,8 @@
 @echo off
 rem Claude Code against the local Ollama only (Anthropic-format /v1/messages on 127.0.0.1).
 rem Own CLAUDE_CONFIG_DIR, so the cloud login and history are never read; every model slot
-rem points at the local model (LOCAL_LLM_MODEL, default qwen3-coder-q8-64k); non-essential traffic off; web access only through the egress
+rem points at the local model (LOCAL_LLM_MODEL, default qwen3-coder-q8-64k; also qwen3-coder-q4-64k
+rem or gpt-oss-64k); non-essential traffic off; web access only through the egress
 rem proxy, which refuses Anthropic, Qwen/Alibaba and opencode domains. The binary is the server's
 rem private copy under %LOCAL_LLM_ROOT%\bin, which the "local-llm: claude direct outbound" firewall
 rem rule blocks; the configuration and history stay in this profile.

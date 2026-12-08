@@ -202,6 +202,50 @@ def test_the_cmd_wrappers_start_their_program(wrapper: str) -> None:
     assert 'usage:' in completed.stdout.lower()
 
 
+def run_profile_wrapper(wrapper: Path, home: Path, cwd: Path) -> str:
+    """What a bin wrapper prints when run in cwd for the profile home."""
+    completed = subprocess.run(  # nosec B603 B607  # noqa: S603
+        ['cmd', '/d', '/c', str(wrapper), 'probe'],  # noqa: S607
+        capture_output=True,
+        text=True,
+        encoding='utf-8',
+        errors='replace',
+        cwd=str(cwd),
+        env={**os.environ, 'USERPROFILE': str(home)},
+        check=False,
+        timeout=60,
+    )
+    return completed.stdout + completed.stderr
+
+
+@pytest.mark.parametrize('platform', ['windows11', 'windows_server'])
+@pytest.mark.parametrize('name', ['opencode', 'claude'])
+def test_the_wrappers_choose_the_local_profile_inside_a_confidential_root(
+    tmp_path: Path, platform: str, name: str
+) -> None:
+    # findstr reads a search string ending in \" as an escaped quote: such a root never matched, and on
+    # Windows 11 the wrapper then started the cloud profile inside a confidential folder.
+    home = tmp_path / 'home'
+    (home / 'local-llm' / 'bin').mkdir(parents=True)
+    wrapper = home / 'local-llm' / 'bin' / f'{name}.cmd'
+    shutil.copy2(REPO / platform / 'local-llm' / 'bin' / f'{name}.cmd', wrapper)
+    (home / 'local-llm' / f'{name}-local.cmd').write_bytes(b'@echo off\r\necho local profile %*\r\n')
+    roots = home / 'local-llm' / 'confidential-roots.txt'
+    confidential = tmp_path / 'confidential dir'
+    (confidential / 'src').mkdir(parents=True)
+    look_alike = tmp_path / 'confidential'  # its name starts like the root's, but it lies outside
+    look_alike.mkdir()
+
+    roots.write_bytes(f'# one root\r\n{confidential}\\\r\n'.encode())
+    assert 'local profile probe' in run_profile_wrapper(wrapper, home, confidential / 'src')
+    assert 'local profile probe' in run_profile_wrapper(wrapper, home, confidential)
+    assert 'cloud profile not installed' in run_profile_wrapper(wrapper, home, look_alike)
+
+    server_config = es.load_server_config(REPO / 'windows_server' / 'install.config.json')
+    roots.write_bytes(('\r\n'.join(server_config['shell']['confidential_roots']) + '\r\n').encode())
+    assert 'local profile probe' in run_profile_wrapper(wrapper, home, look_alike)
+
+
 @pytest.mark.parametrize('script', sorted((REPO / 'tests' / 'e2e').glob('*.ps1')), ids=lambda path: path.name)
 def test_the_end_to_end_scripts_parse_and_stay_ascii(runner: es.Runner, script: Path) -> None:
     # Windows PowerShell 5.1 reads a file without a byte order mark in the ANSI code page.

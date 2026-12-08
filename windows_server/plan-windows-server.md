@@ -117,6 +117,8 @@ What differs from the Windows 11 laptop, and what each difference forces:
 | S11 | Downloads run Windows' own `curl.exe`, by its full path, in the installer (`es.download`, shared with Windows 11) and in the guide; a transfer that stops early is resumed, up to three attempts, then fails (2026-12-07) | On the target server, Invoke-WebRequest left the 1.6 GB Ollama zip at 82 % without an error, and `http.client` does the same; only the hash check caught it. `curl.exe --continue-at -` fetched the rest. The full path keeps a `curl.exe` that a user could plant earlier on PATH from running as administrator |
 | S12 | The server runs one model, `qwen3-coder-q8-64k` (`qwen3-coder:30b-a3b-q8_0`, `num_ctx 65536`), and no optional ones; Ollama is pinned to 0.40.21. Windows 11 keeps its models and its 0.40.14 pin (2026-12-07) | The administrator's choice: Q8 is close to full precision, for about 1.7 times the memory read per token of Q4_K_M on a CPU-only server. A new derived tag, rather than `qwen3-coder-32k` from a new base, because the installer decides a model is in place by its tag |
 | S13 | Nothing of the machine install stays in a profile: downloads and uv's cache go to `<root>\tmp` (administrators only), the Ollama service's `TEMP` and `TMP` to `<root>\data\tmp` (2026-12-07) | The administrator's requirement: every file Ollama, its models and the install use lives under `machine_root`. Two things still use a profile: each user's `~/local-llm`, by design (the user scope), and the Python that `uv run` fetches to run `install-machine.cmd` itself, in uv's per-user folders |
+| S14 | The server adds two models to S12's: `qwen3-coder-q4-64k` (`qwen3-coder:30b-a3b-q4_K_M`) and `gpt-oss-64k` (`gpt-oss:20b`), both at `num_ctx 65536` and installed by default; `qwen3-coder-q8-64k` stays the default of OpenCode and Claude Code. `minimum_free_gb` goes to 90 (2026-12-08) | The administrator's choice, to compare speed and quality on code review. Both are mixtures of experts with about 3.5B active parameters, so on a CPU they read about 2 GB per token, against 3.5 GB for Q8. Ollama loads one model at a time when two do not fit in memory, so the 48 GB minimum holds |
+| S15 | Every folder on the server is confidential: the server's `shell.confidential_roots` lists every drive root, `A:\` to `Z:\`, so the wrappers always start the local profile. `--update-templates` also writes each user's `confidential-roots.txt` from the configuration again (2026-12-08) | The administrator's decision. The server installs no cloud profile, so outside a confidential root `opencode` and `claude` could only refuse to start. The wrappers stay identical to the Windows 11 ones; the list of drive roots names no host or private folder |
 
 ## 3. Machine layout
 
@@ -225,14 +227,15 @@ The administrator installs once per server, and then each user installs once. Th
 The administrator, once:
 
 1. Check the server: Windows Server 2022 or later, 64-bit; a fixed local drive for `machine_root` with
-   `minimum_free_gb` free (55 GB; the server has no optional models); at least 48 GB of RAM; outbound
+   `minimum_free_gb` free (90 GB for the three models of S12 and S14; the server has no optional models); at least 48 GB of RAM; outbound
    HTTPS to `github.com`, `ollama.com`, `downloads.claude.ai` and `nssm.cc`; AppLocker or WDAC allowing
    executables under `machine_root`; Group Policy applying local firewall rules (section 4.3).
 2. Install Git for Windows and uv with their own installers, since there is no winget.
 3. Clone the repository outside `machine_root`, for example to `C:\src\my-opencode-ollama-environment`.
 4. Review `windows_server\install.config.json`: `machine_root`, `models.install_optional` and the pins.
-   Put the real `shell.confidential_roots` in a private copy and pass it with `--config`; every user's
-   install uses that configuration, because `machine_root\installer` gets a copy of it.
+   `shell.confidential_roots` lists every drive, so every folder is confidential (S15). Only to narrow
+   it, put a private copy aside and pass it with `--config`; every user's install uses that
+   configuration, because `machine_root\installer` gets a copy of it.
 5. From an elevated console: `windows_server\install-machine.cmd --dry-run`, read what is pending, then
    `windows_server\install-machine.cmd`. It runs the eleven machine steps of section 4.1, including the
    model download, and then the checks. Each run writes a log under `windows_server\logs`.
@@ -244,8 +247,11 @@ Each user, once, in their own session, without elevation:
 7. `E:\projects\production\local-llm\installer\windows_server\install-user.cmd --dry-run`, then the
    same without `--dry-run`. It runs on the server's shared Python, so the user needs neither uv nor Git.
 8. Open a new console, so that the Path entry and the aliases apply.
-9. `verify.cmd` from the same folder checks the user installation. Then `opencode` or `claude` inside a
-   confidential folder starts the local profile; `opencode-local` and `claude-local` start it anywhere.
+9. `verify.cmd` from the same folder checks the user installation. Then `opencode` and `claude` start the
+   local profile in any folder (S15), as `opencode-local` and `claude-local` do.
+
+After an update of the repository, section 18 of `docs/host-manual-install.md` applies: copy the installer
+again, run the models step again, and each user runs `install-user.cmd --update-templates`.
 
 Later:
 
@@ -325,9 +331,11 @@ outcomes (`OutcomeDto`, `report_outcomes`, the proxy probes, `journal_outcome`).
   accepted (S10); `docs/host-manual-install.md`, section 17, explains it and how to remove it.
 - Ollama has no authentication: any signed-in user can call its API, including `ollama rm` on a shared
   model. Verify reports a missing model; the administrator pulls it again.
-- Requests from different users queue (`OLLAMA_NUM_PARALLEL`). The one model, `qwen3-coder-q8-64k`, takes
-  about 39 GB of memory once loaded: 32.5 GB of weights and 6.4 GB of context cache at 64k. Each request
-  served in parallel adds another 6.4 GB.
+- Requests from different users queue (`OLLAMA_NUM_PARALLEL`). Once loaded at 64k, `qwen3-coder-q8-64k`
+  takes about 39 GB of memory (32.5 GB of weights, 6.4 GB of context cache), `qwen3-coder-q4-64k` about
+  25 GB, and `gpt-oss-64k` about 16 GB, its cache being far smaller. Each request served in parallel adds
+  that model's cache again. When a request needs a model that does not fit beside the loaded one, Ollama
+  unloads the other first; users who alternate between models pay a reload from disk each time.
 - AppLocker or WDAC must allow the executables under `<root>`. The default AppLocker rules allow only
   `Program Files` and `Windows`.
 - The firewall rules block by program path. A user who copies `opencode.exe` elsewhere escapes them; the

@@ -12,7 +12,7 @@ if exist "%LLM%\confidential-roots.txt" for /f "usebackq eol=# delims=" %%r in (
   set "ROOT=!ROOT:/=\!"
   if "!ROOT:~-1!"=="\" set "ROOT=!ROOT:~0,-1!"
   if not "!ROOT!"=="" (
-    echo !CWD!|findstr /I /B /L /C:"!ROOT!\" >nul && (
+    echo !CWD!|findstr /I /B /L /C:"!ROOT!\\" >nul && (
       endlocal & call "%USERPROFILE%\local-llm\opencode-local.cmd" %* & exit /b
     )
   )
