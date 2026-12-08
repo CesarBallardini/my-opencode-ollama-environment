@@ -11,7 +11,7 @@
 omit =
     tests/*
     */local-llm/*
-    windows_server/machine/*
+    windows_server_ollama/machine/*
     .venv/*
 
 [report]

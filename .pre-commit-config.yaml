@@ -22,11 +22,11 @@ repos:
       - id: detect-private-key
       - id: end-of-file-fixer
         # The template tree is copied byte for byte; a hook must not edit it.
-        exclude: (^|/)local-llm/|^windows_server/machine/
+        exclude: (^|/)local-llm/|^windows_server_ollama/machine/
       - id: trailing-whitespace
-        exclude: (^|/)local-llm/|^windows_server/machine/
+        exclude: (^|/)local-llm/|^windows_server_ollama/machine/
       - id: mixed-line-ending
-        exclude: (^|/)local-llm/|^windows_server/machine/
+        exclude: (^|/)local-llm/|^windows_server_ollama/machine/
 
       # Work lands on a branch and through a PR, which is what the CI and
       # security gates key off. CI runs pre-commit with

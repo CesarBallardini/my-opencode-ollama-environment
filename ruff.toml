@@ -3,14 +3,14 @@ target-version = "py314"
 
 # The modules import each other by bare name from these folders (see the
 # sys.path lines of the entry scripts), so isort treats them as first-party.
-src = [".", "shared", "windows11", "windows_server"]
+src = [".", "shared", "windows11", "windows_server_ollama"]
 
 # Each local-llm/ holds the files the installer copies to ~/local-llm, byte for
 # byte; verify.cmd reports any difference between the two. egress_proxy.py is
 # therefore not reformatted here: a change to it is a change to the deployed
 # proxy and goes through --update-templates, not through a lint pass. The server
-# keeps its machine-wide copies of the same files in windows_server/machine.
-exclude = ["local-llm", "windows_server/machine"]
+# keeps its machine-wide copies of the same files in windows_server_ollama/machine.
+exclude = ["local-llm", "windows_server_ollama/machine"]
 # pre-commit passes file names, and ruff checks a file named on its command line
 # even when it is excluded, unless this is set.
 force-exclude = true

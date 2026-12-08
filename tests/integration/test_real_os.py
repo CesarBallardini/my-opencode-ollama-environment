@@ -218,7 +218,7 @@ def run_profile_wrapper(wrapper: Path, home: Path, cwd: Path) -> str:
     return completed.stdout + completed.stderr
 
 
-@pytest.mark.parametrize('platform', ['windows11', 'windows_server'])
+@pytest.mark.parametrize('platform', ['windows11', 'windows_server_ollama'])
 @pytest.mark.parametrize('name', ['opencode', 'claude'])
 def test_the_wrappers_choose_the_local_profile_inside_a_confidential_root(
     tmp_path: Path, platform: str, name: str
@@ -241,7 +241,7 @@ def test_the_wrappers_choose_the_local_profile_inside_a_confidential_root(
     assert 'local profile probe' in run_profile_wrapper(wrapper, home, confidential)
     assert 'cloud profile not installed' in run_profile_wrapper(wrapper, home, look_alike)
 
-    server_config = es.load_server_config(REPO / 'windows_server' / 'install.config.json')
+    server_config = es.load_server_config(REPO / 'windows_server_ollama' / 'install.config.json')
     roots.write_bytes(('\r\n'.join(server_config['shell']['confidential_roots']) + '\r\n').encode())
     assert 'local profile probe' in run_profile_wrapper(wrapper, home, look_alike)
 

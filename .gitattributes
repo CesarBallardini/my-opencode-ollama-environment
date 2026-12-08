@@ -7,4 +7,4 @@
 * text=auto eol=lf
 *.cmd text eol=crlf
 **/local-llm/** -text
-windows_server/machine/** -text
+windows_server_ollama/machine/** -text

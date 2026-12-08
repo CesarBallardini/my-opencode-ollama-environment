@@ -1,10 +1,10 @@
 # Manual install of the machine part on Windows Server
 
-These steps do by hand what `windows_server\install-machine.cmd` does: the machine part of the installation,
+These steps do by hand what `windows_server_ollama\install-machine.cmd` does: the machine part of the installation,
 done once per server from an elevated console. Each step is a PowerShell block to paste into that console,
 followed by a check. The users then install their own part with `install-user.cmd`, as usual (step 14).
 
-The order and the values are those of `windows_server/server_install.py` and `windows_server/install.config.json`.
+The order and the values are those of `windows_server_ollama/server_install.py` and `windows_server_ollama/install.config.json`.
 `tests/test_docs.py` keeps the pins, names and paths below equal to the configuration: when a pin changes
 there, it changes here too.
 
@@ -201,7 +201,7 @@ take the ACL of `bin`; moving them there would keep the ACL of the staging folde
 ## 8. The egress proxy files
 
 ```powershell
-Copy-Item "$Clone\windows_server\machine\egress_proxy.py", "$Clone\windows_server\machine\egress-denylist.txt" "$Root\proxy\"
+Copy-Item "$Clone\windows_server_ollama\machine\egress_proxy.py", "$Clone\windows_server_ollama\machine\egress-denylist.txt" "$Root\proxy\"
 if (-not (Test-Path "$Root\proxy\egress.log")) { New-Item -ItemType File "$Root\proxy\egress.log" | Out-Null }
 icacls "$Root\proxy\egress.log" /inheritance:r /grant:r '*S-1-5-18:F' '*S-1-5-32-544:F' '*S-1-5-19:M'
 ```
@@ -227,12 +227,12 @@ Users run `install-user.cmd` from here, on the Python of step 4, with the config
 `install.config.json` in the copy: every user's install reads it.
 
 ```powershell
-robocopy "$Clone\windows_server" "$Root\installer\windows_server" /E /XD logs __pycache__ /NFL /NDL /NJH /NP
+robocopy "$Clone\windows_server_ollama" "$Root\installer\windows_server_ollama" /E /XD logs __pycache__ /NFL /NDL /NJH /NP
 "robocopy exit code: $LASTEXITCODE"
 robocopy "$Clone\shared" "$Root\installer\shared" envsetup.py envtypes.py /NFL /NDL /NJH /NP
 "robocopy exit code: $LASTEXITCODE"
 # Only with a private configuration:
-# Copy-Item 'C:\path\to\private\install.config.json' "$Root\installer\windows_server\install.config.json"
+# Copy-Item 'C:\path\to\private\install.config.json' "$Root\installer\windows_server_ollama\install.config.json"
 ```
 
 Check: both exit codes are below 8 (1 means files were copied), and no summary shows `FAILED` files.
@@ -303,9 +303,9 @@ of step 13 that blocks `ollama.exe` must not exist yet, or must be disabled for 
 & $Ollama pull qwen3-coder:30b-a3b-q8_0
 & $Ollama pull qwen3-coder:30b-a3b-q4_K_M
 & $Ollama pull gpt-oss:20b
-& $Ollama create qwen3-coder-q8-64k -f "$Clone\windows_server\machine\qwen3-coder-q8-64k.Modelfile"
-& $Ollama create qwen3-coder-q4-64k -f "$Clone\windows_server\machine\qwen3-coder-q4-64k.Modelfile"
-& $Ollama create gpt-oss-64k -f "$Clone\windows_server\machine\gpt-oss-64k.Modelfile"
+& $Ollama create qwen3-coder-q8-64k -f "$Clone\windows_server_ollama\machine\qwen3-coder-q8-64k.Modelfile"
+& $Ollama create qwen3-coder-q4-64k -f "$Clone\windows_server_ollama\machine\qwen3-coder-q4-64k.Modelfile"
+& $Ollama create gpt-oss-64k -f "$Clone\windows_server_ollama\machine\gpt-oss-64k.Modelfile"
 # Enable-NetFirewallRule -DisplayName 'local-llm: ollama server direct outbound'
 & $Ollama list
 ```
@@ -342,8 +342,8 @@ Check: four rules, each `True`, `Outbound`, `Block`, with the program under `$Ro
 Each user, once, in their own session, from a console that is not elevated:
 
 ```bat
-E:\projects\production\local-llm\installer\windows_server\install-user.cmd --dry-run
-E:\projects\production\local-llm\installer\windows_server\install-user.cmd
+E:\projects\production\local-llm\installer\windows_server_ollama\install-user.cmd --dry-run
+E:\projects\production\local-llm\installer\windows_server_ollama\install-user.cmd
 ```
 
 Then a new console, so that the Path entry and the aliases apply. `opencode` and `claude` start the local profile in
@@ -367,7 +367,7 @@ you had an Ollama of your own before: then remove it with `Remove-Item -Recurse 
 First every user removes their own part, while `$Root\installer` still exists:
 
 ```bat
-E:\projects\production\local-llm\installer\windows_server\uninstall-user.cmd --yes
+E:\projects\production\local-llm\installer\windows_server_ollama\uninstall-user.cmd --yes
 ```
 
 Then, in an elevated console, after step 1:
@@ -506,13 +506,15 @@ Then:
 
 1. Step 10 again, after emptying the copy, so that no file the repository dropped stays behind:
    `Get-ChildItem -LiteralPath "$Root\installer" | Remove-Item -Recurse -Force`, then the two `robocopy` lines.
+   A copy made before the repository folder was renamed sits in `installer\windows_server`; emptying the folder
+   removes it, and the users' path becomes `installer\windows_server_ollama\install-user.cmd`.
 2. Step 12 again. A model already pulled is only checked, and `ollama create` of an existing name rebuilds it from
    its Modelfile, so the whole block is safe to repeat. Mind the disk: step 0 lists the space the models need.
 3. Each user, without elevation, from a new console:
 
    ```bat
-   E:\projects\production\local-llm\installer\windows_server\install-user.cmd --update-templates --dry-run
-   E:\projects\production\local-llm\installer\windows_server\install-user.cmd --update-templates
+   E:\projects\production\local-llm\installer\windows_server_ollama\install-user.cmd --update-templates --dry-run
+   E:\projects\production\local-llm\installer\windows_server_ollama\install-user.cmd --update-templates
    ```
 
    `--update-templates` replaces the user's copies that differ from the new ones, `opencode.json` with the models

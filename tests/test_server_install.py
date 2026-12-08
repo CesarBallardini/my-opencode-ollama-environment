@@ -8,13 +8,13 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'windows_server'))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'windows_server_ollama'))
 from conftest import REPO, FakeRunner, FakeUserEnv
 
 import envsetup as es
 import server_install as si
 
-SERVER = REPO / 'windows_server'
+SERVER = REPO / 'windows_server_ollama'
 PENDING_ROOTS = 'write confidential-roots.txt from shell.confidential_roots'
 
 
