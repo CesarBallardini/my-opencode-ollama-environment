@@ -449,6 +449,19 @@ def confidential_roots_text(roots: list[str]) -> str:
     return '\r\n'.join(lines + list(roots)) + '\r\n'
 
 
+def confidential_roots_pending(ctx: ServerContext) -> bool:
+    """Whether confidential-roots.txt is missing, or differs from the configuration under --update-templates.
+
+    It is written once, so that a user's own list survives a re-run; --update-templates brings the
+    configuration's list back.
+    """
+    path = ctx.paths.confidential_roots
+    if not path.exists():
+        return True
+    wanted = confidential_roots_text(ctx.config['shell']['confidential_roots']).encode('utf-8')
+    return ctx.update_templates and path.read_bytes() != wanted
+
+
 def user_profile_dirs(paths: es.Paths) -> list[Path]:
     """The directories the two harness profiles need in ~/local-llm (the binaries are the machine's)."""
     return [
@@ -804,7 +817,7 @@ def check_local_llm(ctx: ServerContext) -> list[str]:
     pending += [f'create {directory}' for directory in user_profile_dirs(ctx.paths) if not directory.is_dir()]
     if not ctx.paths.claude_json.exists():
         pending.append('write claude/config/.claude.json from the template')
-    if not ctx.paths.confidential_roots.exists():
+    if confidential_roots_pending(ctx):
         pending.append('write confidential-roots.txt from shell.confidential_roots')
     for path, content in generated_user_files(ctx).items():
         if not path.exists() or path.read_bytes() != content:
@@ -828,7 +841,7 @@ def do_local_llm(ctx: ServerContext) -> None:
         template = ctx.repo / 'local-llm' / 'claude' / 'config' / ('.claude.json' + es.TEMPLATE_SOURCE_SUFFIX)
         es.record_file(ctx.journal, ctx.paths.claude_json, ctx.backups)
         shutil.copy2(template, ctx.paths.claude_json)
-    if not ctx.paths.confidential_roots.exists():
+    if confidential_roots_pending(ctx):
         es.record_file(ctx.journal, ctx.paths.confidential_roots, ctx.backups)
         text = confidential_roots_text(ctx.config['shell']['confidential_roots'])
         ctx.paths.confidential_roots.write_text(text, encoding='utf-8', newline='')

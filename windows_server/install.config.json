@@ -1,7 +1,7 @@
 {
   "machine_root": "E:\\projects\\production\\local-llm",
-  "minimum_free_gb": 55,
-  "minimum_free_gb_with_optional": 55,
+  "minimum_free_gb": 90,
+  "minimum_free_gb_with_optional": 90,
   "tools": {
     "python_for_proxy": "3.14"
   },
@@ -20,8 +20,12 @@
     "exe_sha256": "2900f26d2ed74f4d5db77cbccbd4f2185fcce2625a1be724120984ac2418989b"
   },
   "models": {
-    "pull": ["qwen3-coder:30b-a3b-q8_0"],
-    "create": { "qwen3-coder-q8-64k": "machine/qwen3-coder-q8-64k.Modelfile" },
+    "pull": ["qwen3-coder:30b-a3b-q8_0", "qwen3-coder:30b-a3b-q4_K_M", "gpt-oss:20b"],
+    "create": {
+      "qwen3-coder-q8-64k": "machine/qwen3-coder-q8-64k.Modelfile",
+      "qwen3-coder-q4-64k": "machine/qwen3-coder-q4-64k.Modelfile",
+      "gpt-oss-64k": "machine/gpt-oss-64k.Modelfile"
+    },
     "optional_pull": [],
     "optional_create": {},
     "install_optional": false
@@ -46,6 +50,9 @@
   "shell": {
     "bashrc_aliases": true,
     "path_wrappers": true,
-    "confidential_roots": ["%USERPROFILE%\\YOUR_CONFIDENTIAL_FOLDER"]
+    "confidential_roots": [
+      "A:\\", "B:\\", "C:\\", "D:\\", "E:\\", "F:\\", "G:\\", "H:\\", "I:\\", "J:\\", "K:\\", "L:\\", "M:\\",
+      "N:\\", "O:\\", "P:\\", "Q:\\", "R:\\", "S:\\", "T:\\", "U:\\", "V:\\", "W:\\", "X:\\", "Y:\\", "Z:\\"
+    ]
   }
 }

@@ -20,9 +20,10 @@ accepted that risk on 2026-12-07. Section 17 explains it, and how to remove it.
 
 ## 0. Before you start
 
-- Windows Server 2022 (build 20348) or later, 64-bit, with at least 48 GB of RAM: the model takes about 39 GB
-  once loaded.
-- A fixed local drive `E:` with 55 GB free.
+- Windows Server 2022 (build 20348) or later, 64-bit, with at least 48 GB of RAM: the largest model, the Q8 one,
+  takes about 39 GB once loaded. Ollama loads one model at a time when two do not fit, so 48 GB is enough for all
+  three.
+- A fixed local drive `E:` with 90 GB free: the three models take 65 GB.
 - Git for Windows and uv, installed with their own installers (the server has no winget).
 - A clone of this repository outside `E:\projects\production\local-llm`, for example
   `C:\src\my-opencode-ollama-environment`.
@@ -220,8 +221,10 @@ Get-Content "$Root\data\ollama\.ollama\server.json"
 
 ## 10. The installer copy for the users
 
-Users run `install-user.cmd` from here, on the Python of step 4. If you install with a private configuration (the
-real `shell.confidential_roots`), copy it over `install.config.json` in the copy: every user's install reads it.
+Users run `install-user.cmd` from here, on the Python of step 4, with the configuration of the copy. Its
+`shell.confidential_roots` lists every drive, `A:\` to `Z:\`, so every folder on the server is confidential and
+`opencode` and `claude` always start the local profile. Only to narrow that list, copy a private configuration over
+`install.config.json` in the copy: every user's install reads it.
 
 ```powershell
 robocopy "$Clone\windows_server" "$Root\installer\windows_server" /E /XD logs __pycache__ /NFL /NDL /NJH /NP
@@ -298,12 +301,18 @@ of step 13 that blocks `ollama.exe` must not exist yet, or must be disabled for 
 # Only when the rule of step 13 already exists:
 # Disable-NetFirewallRule -DisplayName 'local-llm: ollama server direct outbound'
 & $Ollama pull qwen3-coder:30b-a3b-q8_0
+& $Ollama pull qwen3-coder:30b-a3b-q4_K_M
+& $Ollama pull gpt-oss:20b
 & $Ollama create qwen3-coder-q8-64k -f "$Clone\windows_server\machine\qwen3-coder-q8-64k.Modelfile"
+& $Ollama create qwen3-coder-q4-64k -f "$Clone\windows_server\machine\qwen3-coder-q4-64k.Modelfile"
+& $Ollama create gpt-oss-64k -f "$Clone\windows_server\machine\gpt-oss-64k.Modelfile"
 # Enable-NetFirewallRule -DisplayName 'local-llm: ollama server direct outbound'
 & $Ollama list
 ```
 
-Check: `ollama list` shows `qwen3-coder:30b-a3b-q8_0` and `qwen3-coder-q8-64k:latest`.
+Check: `ollama list` shows the three pulled models, `qwen3-coder:30b-a3b-q8_0` (32 GB),
+`qwen3-coder:30b-a3b-q4_K_M` (19 GB) and `gpt-oss:20b` (14 GB), and the three created ones,
+`qwen3-coder-q8-64k:latest`, `qwen3-coder-q4-64k:latest` and `gpt-oss-64k:latest`.
 
 ## 13. The firewall rules
 
@@ -337,8 +346,10 @@ E:\projects\production\local-llm\installer\windows_server\install-user.cmd --dry
 E:\projects\production\local-llm\installer\windows_server\install-user.cmd
 ```
 
-Then a new console, so that the Path entry and the aliases apply. `opencode` or `claude` inside a confidential folder
-starts the local profile; `opencode-local` and `claude-local` start it anywhere.
+Then a new console, so that the Path entry and the aliases apply. `opencode` and `claude` start the local profile in
+any folder, since every folder is confidential (step 10). `opencode-local` and `claude-local` start it too; they
+are in `%USERPROFILE%\local-llm`, not in `bin`. OpenCode offers the three models of step 12 (`/models`) and starts on
+`qwen3-coder-q8-64k`. For Claude Code, set `LOCAL_LLM_MODEL` first, for example `set LOCAL_LLM_MODEL=gpt-oss-64k`.
 
 ## 15. Clean up
 
@@ -481,3 +492,29 @@ None of these commands has been run on the server yet.
    SID that `icacls` shows: `icacls E:\projects /remove:g '*<SID>'`, and the same for `E:\projects\production`.
 
 5. Run "How to check" again.
+
+## 18. Updating an install
+
+After the repository changes (new models, new templates, a new configuration), in the elevated console of step 1:
+
+```powershell
+git -C $Clone pull
+git -C $Clone log --oneline -1
+```
+
+Then:
+
+1. Step 10 again, after emptying the copy, so that no file the repository dropped stays behind:
+   `Get-ChildItem -LiteralPath "$Root\installer" | Remove-Item -Recurse -Force`, then the two `robocopy` lines.
+2. Step 12 again. A model already pulled is only checked, and `ollama create` of an existing name rebuilds it from
+   its Modelfile, so the whole block is safe to repeat. Mind the disk: step 0 lists the space the models need.
+3. Each user, without elevation, from a new console:
+
+   ```bat
+   E:\projects\production\local-llm\installer\windows_server\install-user.cmd --update-templates --dry-run
+   E:\projects\production\local-llm\installer\windows_server\install-user.cmd --update-templates
+   ```
+
+   `--update-templates` replaces the user's copies that differ from the new ones, `opencode.json` with the models
+   included, and writes `confidential-roots.txt` from the configuration again; any change the user made to those
+   files is lost. The run ends with the checks, which should show no FAIL.
