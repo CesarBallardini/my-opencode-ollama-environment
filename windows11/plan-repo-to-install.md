@@ -7,7 +7,7 @@ Status on 2026-11-04: Phases 1 to 3 are done and Phase 4 is done except for its 
 committed yet, and Phases 5 and 6 are open. Section 9 records what was run and what was not.
 
 Since 2026-12-04 the repository has a folder per platform (section 5), and a Windows Server installer is
-being written in `windows_server/`; its plan, `../windows_server/plan-windows-server.md`,
+being written in `windows_server_ollama/`; its plan, `../windows_server_ollama/plan-windows-server.md`,
 holds the next step of the work.
 
 Goal: a person with a new Windows 11 Home laptop clones this repository, puts the secrets in place,
@@ -287,7 +287,7 @@ installed; so must an existing `~/local-llm`, existing variables, models and rul
   | `model` | step 5: each pulled, created or copied tag | `ollama rm`, unless `--keep-models` (the entry then stays for a later run) |
   | `auth-key` | step 10, when `auth.json` existed | remove the `anthropic` entry, unless its key no longer matches `secrets.env` |
   | `firewall-rule` | step 11 | `Remove-NetFirewallRule` (admin phase, elevated once) |
-  | `service` | never here: only the Windows Server installer (`windows_server/`) creates services | stop and delete the service with `sc.exe` (admin phase) |
+  | `service` | never here: only the Windows Server installer (`windows_server_ollama/`) creates services | stop and delete the service with `sc.exe` (admin phase) |
 
 - `uninstall.cmd` lists the reverts; `--yes` applies them, drops each reverted entry from the journal at
   once and deletes the file when nothing is left, so an interrupted uninstall resumes. An empty or absent

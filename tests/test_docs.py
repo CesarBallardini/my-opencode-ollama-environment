@@ -164,7 +164,7 @@ def _paths(schema: es.Schema, prefix: tuple[str, ...] = ()) -> list[tuple[str, .
 
 def test_the_manual_server_install_uses_the_pins_names_and_paths_of_the_configuration() -> None:
     manual = (REPO / 'docs' / 'host-manual-install.md').read_text(encoding='utf-8')
-    config = json.loads((REPO / 'windows_server' / 'install.config.json').read_text(encoding='utf-8'))
+    config = json.loads((REPO / 'windows_server_ollama' / 'install.config.json').read_text(encoding='utf-8'))
     ollama, nssm, harness, models = config['ollama'], config['nssm'], config['harness'], config['models']
     expected = [
         config['machine_root'],

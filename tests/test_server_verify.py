@@ -8,14 +8,14 @@ from pathlib import Path
 
 import pytest
 
-sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'windows_server'))
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / 'windows_server_ollama'))
 from conftest import REPO, FakeRunner, FakeUserEnv
 
 import envsetup as es
 import server_install as si
 import server_verify as sv
 
-SERVER = REPO / 'windows_server'
+SERVER = REPO / 'windows_server_ollama'
 UNKNOWN_SID = 'S-1-5-21-1-2-3-1184'
 
 

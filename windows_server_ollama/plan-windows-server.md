@@ -8,10 +8,10 @@ cited below as "the Windows 11 plan") are the starting point; this document reco
 Branch `feat/windows-server`, pull request #9; the user commits. Pick up at the first unticked step. Each
 step can be finished and checked on its own; tick it here when it is done.
 
-1. [x] **Bring `windows_server/` under the gates.** Done 2026-12-07.
-   - `windows_server/server_install.py` is in ruff's `src`, and in pyright (`include`, `strict`,
+1. [x] **Bring `windows_server_ollama/` under the gates.** Done 2026-12-07.
+   - `windows_server_ollama/server_install.py` is in ruff's `src`, and in pyright (`include`, `strict`,
      `extraPaths`) and pyrefly.
-   - `windows_server/machine/` is excluded wherever `local-llm/` is: ruff, pyright, pyrefly,
+   - `windows_server_ollama/machine/` is excluded wherever `local-llm/` is: ruff, pyright, pyrefly,
      `.coveragerc`, pre-commit, and `.gitattributes` (`-text`). bandit takes the bare name `machine`,
      because a path with a slash does not match on Windows.
    - ruff, ruff format and bandit are clean, and the 175 tests pass.
@@ -37,7 +37,7 @@ step can be finished and checked on its own; tick it here when it is done.
      report it as a WARN that points to section 17 of `docs/host-manual-install.md`, not as a stop.
      `server_verify.py` reports the same WARN.
    - Update sections 3, 4.3, 5 and 8 of this plan.
-3. [x] **Write `windows_server/server_verify.py`** with `run_checks(ctx, scope) -> int`. Done 2026-12-07,
+3. [x] **Write `windows_server_ollama/server_verify.py`** with `run_checks(ctx, scope) -> int`. Done 2026-12-07,
    before step 2, because CI failed on its missing import. Section 4.5 lists the checks;
    `tests/test_server_verify.py` covers them (12 tests, the module at 100 %). Still to do in step 5: the
    Modelfile parameters of the created tags, which Windows 11 compares and the server does not yet.
@@ -47,7 +47,7 @@ step can be finished and checked on its own; tick it here when it is done.
    - User checks: the templates, `machine-root.cmd`, the wrappers, the Path entry, `.bashrc`, the user
      journal.
    - Report through `es.report_outcomes`.
-4. [ ] **Write `windows_server/server_uninstall.py`**, modelled on `windows11/uninstall.py`. It reuses the
+4. [ ] **Write `windows_server_ollama/server_uninstall.py`**, modelled on `windows11/uninstall.py`. It reuses the
    shared `es.revert_*` functions for the kinds of section 5.
    - The machine scope first lists the `local-llm` folders it finds under `C:\Users`.
    - It keeps `data` when `--keep-models` is given.
@@ -60,7 +60,7 @@ step can be finished and checked on its own; tick it here when it is done.
    - check that the templates the two platforms share are identical;
    - cover this document in `test_docs.py`.
 6. [ ] **Docs**:
-   - `windows_server/README.md`: the prerequisites without winget, the two scopes, the caveats of section 7;
+   - `windows_server_ollama/README.md`: the prerequisites without winget, the two scopes, the caveats of section 7;
    - the Windows Server row in the root `README.md`;
    - `development.md`;
    - the description in `pyproject.toml`.
@@ -131,7 +131,7 @@ What differs from the Windows 11 laptop, and what each difference forces:
 <root>\data\ollama\     the service's USERPROFILE: .ollama\server.json, models\
 <root>\data\tmp\        the Ollama service's TEMP and TMP
 <root>\logs\            the services' standard output and error
-<root>\installer\       windows_server\ and shared\, copied for the users
+<root>\installer\       windows_server_ollama\ and shared\, copied for the users
 <root>\tmp\             scratch of the machine install: downloads until verified, uv's cache
 <root>\state\           the machine journal and its backups
 ```
@@ -232,19 +232,19 @@ The administrator, once:
    executables under `machine_root`; Group Policy applying local firewall rules (section 4.3).
 2. Install Git for Windows and uv with their own installers, since there is no winget.
 3. Clone the repository outside `machine_root`, for example to `C:\src\my-opencode-ollama-environment`.
-4. Review `windows_server\install.config.json`: `machine_root`, `models.install_optional` and the pins.
+4. Review `windows_server_ollama\install.config.json`: `machine_root`, `models.install_optional` and the pins.
    `shell.confidential_roots` lists every drive, so every folder is confidential (S15). Only to narrow
    it, put a private copy aside and pass it with `--config`; every user's install uses that
    configuration, because `machine_root\installer` gets a copy of it.
-5. From an elevated console: `windows_server\install-machine.cmd --dry-run`, read what is pending, then
-   `windows_server\install-machine.cmd`. It runs the eleven machine steps of section 4.1, including the
-   model download, and then the checks. Each run writes a log under `windows_server\logs`.
+5. From an elevated console: `windows_server_ollama\install-machine.cmd --dry-run`, read what is pending, then
+   `windows_server_ollama\install-machine.cmd`. It runs the eleven machine steps of section 4.1, including the
+   model download, and then the checks. Each run writes a log under `windows_server_ollama\logs`.
 6. Check that `sc query local-llm-ollama` and `sc query local-llm-egress-proxy` show RUNNING, and run
-   `windows_server\verify.cmd --scope machine`.
+   `windows_server_ollama\verify.cmd --scope machine`.
 
 Each user, once, in their own session, without elevation:
 
-7. `E:\projects\production\local-llm\installer\windows_server\install-user.cmd --dry-run`, then the
+7. `E:\projects\production\local-llm\installer\windows_server_ollama\install-user.cmd --dry-run`, then the
    same without `--dry-run`. It runs on the server's shared Python, so the user needs neither uv nor Git.
 8. Open a new console, so that the Path entry and the aliases apply.
 9. `verify.cmd` from the same folder checks the user installation. Then `opencode` and `claude` start the
@@ -303,7 +303,7 @@ last, once the journal is empty.
 ## 6. Repository
 
 ```text
-windows_server/
+windows_server_ollama/
   install-machine.cmd    server_install.py --scope machine, through uv, from a clone
   uninstall-machine.cmd  server_uninstall.py --scope machine
   install-user.cmd       on <root>\python when run from <root>\installer, through uv from a clone
