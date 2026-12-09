@@ -31,22 +31,17 @@ step can be finished and checked on its own; tick it here when it is done.
      `CLAUDE.md`.
    - Done (2026-12-07, with step 3): `parent_writer_problems` reports every folder above the root, the
      drive included, that grants write, delete or delete-child rights to anyone but SYSTEM, Administrators,
-     TrustedInstaller and CREATOR OWNER; the preflight logs it as WARN and `server_verify.py` reports it.
-     The intent, kept for the record: grant those rights to SYSTEM, Administrators and TrustedInstaller only. On the target server, `E:\projects` and
-     `E:\projects\production` give `BUILTIN\Users` inherited full control, and that risk is accepted (S10):
-     report it as a WARN that points to section 17 of `docs/host-manual-install.md`, not as a stop.
-     `server_verify.py` reports the same WARN.
+     TrustedInstaller and CREATOR OWNER. The preflight logs it as WARN, and `server_verify.py` reports it.
+     On the target server, `E:\projects` and `E:\projects\production` give `BUILTIN\Users` inherited full
+     control; that risk is accepted (S10), so it is a WARN pointing to section 17 of
+     `docs/host-manual-install.md`, not a stop. Once inherit-only entries are ignored, CREATOR OWNER can
+     leave `PARENT_WRITERS`.
+   - On the target server the root already has this ACL, set by hand in step 3 of the guide.
    - Update sections 3, 4.3, 5 and 8 of this plan.
 3. [x] **Write `windows_server_ollama/server_verify.py`** with `run_checks(ctx, scope) -> int`. Done 2026-12-07,
    before step 2, because CI failed on its missing import. Section 4.5 lists the checks;
    `tests/test_server_verify.py` covers them (12 tests, the module at 100 %). Still to do in step 5: the
    Modelfile parameters of the created tags, which Windows 11 compares and the server does not yet.
-   - Machine checks: the two services exist, run, and run as LocalService; the Ollama version and its
-     loopback-only listener; the ACLs of section 3; `server.json`; the models; the firewall rules; Group
-     Policy; the proxy probes (`es.proxy_outcomes`); the machine journal.
-   - User checks: the templates, `machine-root.cmd`, the wrappers, the Path entry, `.bashrc`, the user
-     journal.
-   - Report through `es.report_outcomes`.
 4. [ ] **Write `windows_server_ollama/server_uninstall.py`**, modelled on `windows11/uninstall.py`. It reuses the
    shared `es.revert_*` functions for the kinds of section 5.
    - The machine scope first lists the `local-llm` folders it finds under `C:\Users`.
@@ -59,6 +54,9 @@ step can be finished and checked on its own; tick it here when it is done.
    - check the server schema against `ServerConfigDto` in `tests/test_types.py`;
    - check that the templates the two platforms share are identical;
    - cover this document in `test_docs.py`.
+   Started: `tests/test_server_install.py` covers the confidential roots (S15), and a real-`cmd` test in
+   `tests/integration/test_real_os.py` checks that both platforms' `bin` wrappers pick the local profile
+   inside a confidential root.
 6. [ ] **Docs**:
    - `windows_server_ollama/README.md`: the prerequisites without winget, the two scopes, the caveats of section 7;
    - the Windows Server row in the root `README.md`;
@@ -67,25 +65,33 @@ step can be finished and checked on its own; tick it here when it is done.
 7. [ ] **CI**: a `windows-2025` e2e job, the version of the target server (section 1): machine install with
    the models skipped, user install, verify, user uninstall, machine uninstall.
 8. [ ] **`make qa`**, then hand the user the commands, in order:
-   - `git checkout -b feat/windows-server`;
    - `git add -A`, then `git status`;
    - `git commit -e -m ...`;
-   - the push, and an explicit PR title.
+   - the push, and the PR title: `feat: add Windows Server installers for Ollama and llama.cpp` once
+     the llama.cpp variant is in, set with `gh pr edit 9 --title`.
 
-Status on 2026-12-04:
+Status on 2026-12-08:
 
-- The shared code is in place, and the Windows 11 installer runs on it unchanged (175 tests green).
-- `server_install.py` passes ruff and strict pyright, apart from its import of the missing
-  `server_verify`. The configuration, the user templates and the `.cmd` files exist too.
-- Nothing has run on a server yet.
+- Committed on the branch: the installer (`server_install.py`), verification (`server_verify.py`), the three
+  models (S12, S14), every folder confidential (S15), and the `bin` wrapper fix on both platforms (a
+  `findstr` search string ending in `\"` never matched any confidential root). The folder is renamed
+  `windows_server_ollama/`, to make room for `windows_server_llamacpp/`.
+- All gates pass; 193 tests, coverage 89 %.
+- The target server is installed by hand from `docs/host-manual-install.md` through step 14; one user's
+  `install-user.cmd` ran, with 11 PASS. The new models and the fixed wrappers reach it through section 18
+  of the guide.
+- `windows_server_llamacpp/` (2026-12-08): llama.cpp beside this variant, to compare the two on the target
+  server. A benchmark script and a manual guide, no installer program; it reuses this variant's NSSM,
+  binaries and proxy. Whether it gets an installer depends on the benchmark.
 
 ## 1. Target
 
 A domain-joined Windows Server 2022 (build 20348) or later, with several users signed in over RDP, and
 direct outbound internet access. Every user shares one Ollama and one set of models.
 
-The first target server runs Windows Server 2025 Standard (build 26100). Its preflight of 2026-12-07, run by hand
-from `docs/host-manual-install.md`, passed: a fixed data drive with ample space, every download host reachable, and
+The first target server runs Windows Server 2025 Standard (build 26100), CPU only, with 255 GB of RAM: the
+three models of S12 and S14 stay loaded together. Its preflight of 2026-12-07, run by hand from
+`docs/host-manual-install.md`, passed: a fixed data drive with ample space, every download host reachable, and
 Group Policy applying local firewall rules. The Private firewall profile is off there, which matters only for a
 network adapter on a Private network.
 
@@ -209,8 +215,10 @@ Machine scope, each a stop:
   (`minimum_free_gb_with_optional` with the optional models). Later runs only warn about space.
 
 Warnings: a firewall profile that is off, and a profile whose Group Policy sets
-`AllowLocalFirewallRules` to false (`Get-NetFirewallProfile -PolicyStore ActiveStore`). Either way the
-block rules exist but do nothing.
+`AllowLocalFirewallRules` to false (`Get-NetFirewallProfile -PolicyStore ActiveStore`); either way the
+block rules exist but do nothing. And every folder above the root, the drive included, that someone other
+than SYSTEM, Administrators, TrustedInstaller or CREATOR OWNER can change (S10). Verification reports the
+first two as WARN and FAIL, and the third as WARN (section 4.5).
 
 User scope: the two binaries exist under `<root>\bin` (stop), the process runs as the session user
 (stop), and the shared proxy listens (warning).
@@ -221,14 +229,14 @@ User scope: the two binaries exist under `<root>\bin` (stop), the process runs a
 hand: one block for each machine step of section 4.1, each with its check.
 
 The administrator installs once per server, and then each user installs once. This sequence is what
-`README.md` will teach (step 6 of "Next step"). Steps 6 and 9 need `server_verify.py`, and removal needs
-`server_uninstall.py`; neither exists yet.
+`README.md` will teach (step 6 of "Next step"). Removal needs `server_uninstall.py`, which does not exist
+yet; until then section 16 of the guide removes an install by hand.
 
 The administrator, once:
 
 1. Check the server: Windows Server 2022 or later, 64-bit; a fixed local drive for `machine_root` with
-   `minimum_free_gb` free (90 GB for the three models of S12 and S14; the server has no optional models); at least 48 GB of RAM; outbound
-   HTTPS to `github.com`, `ollama.com`, `downloads.claude.ai` and `nssm.cc`; AppLocker or WDAC allowing
+   `minimum_free_gb` free (90 GB for the three models of S12 and S14; the server has no optional
+   models); at least 48 GB of RAM; outbound HTTPS to `github.com`, `ollama.com`, `downloads.claude.ai` and `nssm.cc`; AppLocker or WDAC allowing
    executables under `machine_root`; Group Policy applying local firewall rules (section 4.3).
 2. Install Git for Windows and uv with their own installers, since there is no winget.
 3. Clone the repository outside `machine_root`, for example to `C:\src\my-opencode-ollama-environment`.
@@ -310,8 +318,11 @@ windows_server_ollama/
   uninstall-user.cmd     the same, for server_uninstall.py --scope user
   verify.cmd             the same, for server_verify.py
   server_install.py      both scopes (section 4)
+  server_verify.py       the read-only checks (section 4.5)
   install.config.json    machine_root, the pins (Ollama zip, NSSM, the two binaries), models, firewall, shell
-  machine/               egress_proxy.py, egress-denylist.txt, the two Modelfiles: identical to windows11/local-llm
+  machine/               egress_proxy.py and egress-denylist.txt (Windows 11's, the denylist comments
+                         naming the server's models), and the three Modelfiles: qwen3-coder-q8-64k,
+                         qwen3-coder-q4-64k, and gpt-oss-64k (identical to Windows 11's)
   local-llm/             the user templates: the three server launchers, and bin/*.cmd and the two
                          harness configurations identical to windows11/local-llm
   home/bashrc.local-llm  identical to windows11/home
@@ -357,12 +368,14 @@ outcomes (`OutcomeDto`, `report_outcomes`, the proxy probes, `journal_outcome`).
 
 ## 9. State and next steps
 
-Done on 2026-12-04:
+Done by 2026-12-08:
 
-- The shared helpers of section 6 moved out of the Windows 11 programs. ruff, pyright and the 175 tests
-  stay green, so the Windows 11 behaviour is unchanged.
-- `server_install.py`, `install.config.json`, the five `.cmd` files, `machine/`, `local-llm/` and
-  `home/`.
+- The shared helpers of section 6 moved out of the Windows 11 programs; the Windows 11 behaviour is
+  unchanged.
+- `server_install.py`, `server_verify.py`, `install.config.json`, the `.cmd` files, `machine/`,
+  `local-llm/` and `home/`.
+- The machine part installed by hand on the target server from `docs/host-manual-install.md`, and one user
+  installed with `install-user.cmd`.
 
 Still to do: the numbered list under "Next step" at the top of this document. After the CI job is green,
-the administrator makes a first real run on the target server.
+the administrator runs `install-machine.cmd` on a server without a manual install.

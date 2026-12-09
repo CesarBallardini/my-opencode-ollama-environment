@@ -1,0 +1,41 @@
+{
+  "machine_root": "E:\\projects\\production\\local-llm-llamacpp",
+  "ollama_variant_root": "E:\\projects\\production\\local-llm",
+  "minimum_free_gb": 75,
+  "llamacpp": {
+    "build": "b13075",
+    "url": "https://github.com/ggml-org/llama.cpp/releases/download/b13075/llama-b13075-bin-win-cpu-x64.zip",
+    "zip_sha256": "f4f91398056d28d5259419f683599221972bb3ca5dc062109cccb3e6b003d93b"
+  },
+  "service": {
+    "name": "local-llm-llamacpp",
+    "display_name": "local-llm llama.cpp",
+    "host": "127.0.0.1",
+    "port": 11435
+  },
+  "firewall_rule": "local-llm-llamacpp: llama-server direct outbound",
+  "default_model": "qwen3-coder-q8-64k",
+  "models": {
+    "qwen3-coder-q8-64k": {
+      "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
+      "commit": "b17cb02dd882d5b6ab62fc777ad2995f19668350",
+      "file": "Qwen3-Coder-30B-A3B-Instruct-Q8_0.gguf",
+      "size": 32483935392,
+      "sha256": "4ff1cff607804037bf6d2168249c570baa4e1621292b159c0e06591e0d7c3066"
+    },
+    "qwen3-coder-q4-64k": {
+      "repo": "unsloth/Qwen3-Coder-30B-A3B-Instruct-GGUF",
+      "commit": "b17cb02dd882d5b6ab62fc777ad2995f19668350",
+      "file": "Qwen3-Coder-30B-A3B-Instruct-Q4_K_M.gguf",
+      "size": 18556689568,
+      "sha256": "fadc3e5f8d42bf7e894a785b05082e47daee4df26680389817e2093056f088ad"
+    },
+    "gpt-oss-64k": {
+      "repo": "ggml-org/gpt-oss-20b-GGUF",
+      "commit": "41e8a94d15d62070b36cf4553a0250717ecf46b8",
+      "file": "gpt-oss-20b-MXFP4.gguf",
+      "size": 12109566624,
+      "sha256": "27cd6c432c7672cb812a92f611cf3ba7bbc35928262bb1e1253ff4ee6ae35901"
+    }
+  }
+}

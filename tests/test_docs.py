@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import configparser
 import json
 import re
 from pathlib import Path, PureWindowsPath
@@ -197,3 +198,71 @@ def test_the_manual_server_install_uses_the_pins_names_and_paths_of_the_configur
     assert not missing, missing
     for key in ollama['server_json']:
         assert f'`"{key}`"' in manual, key
+
+
+LLAMACPP = REPO / 'windows_server_llamacpp'
+
+
+def test_the_llamacpp_guide_uses_the_pins_names_and_paths_of_its_configuration() -> None:
+    manual = (LLAMACPP / 'manual-install.md').read_text(encoding='utf-8')
+    config = json.loads((LLAMACPP / 'install.config.json').read_text(encoding='utf-8'))
+    llama, service = config['llamacpp'], config['service']
+    expected = [
+        config['machine_root'],
+        config['ollama_variant_root'],
+        f'{config["minimum_free_gb"]} GB free',
+        llama['url'],
+        llama['zip_sha256'],
+        f'`{llama["build"]}`',
+        service['name'],
+        service['display_name'],
+        f'{service["host"]}:{service["port"]}',
+        f'--host {service["host"]} --port {service["port"]}',
+        config['firewall_rule'],
+        es.SID_SYSTEM,
+        es.SID_ADMINISTRATORS,
+        es.SID_USERS,
+        es.SID_LOCAL_SERVICE,
+    ]
+    for name, model in config['models'].items():
+        expected += [
+            name,
+            model['sha256'],
+            str(model['size']),
+            f'{model["repo"]}/resolve/{model["commit"]}/{model["file"]}',
+            f'"$Root\\models\\{model["file"]}"',
+        ]
+    missing = [value for value in expected if value not in manual]
+    assert not missing, missing
+
+
+def test_the_llamacpp_presets_launchers_and_benchmark_follow_its_configuration() -> None:
+    config = json.loads((LLAMACPP / 'install.config.json').read_text(encoding='utf-8'))
+    root = config['machine_root'].replace('\\', '/')
+    presets = configparser.ConfigParser(interpolation=None)
+    presets.read(LLAMACPP / 'machine' / 'models.ini', encoding='utf-8')
+    assert [s for s in presets.sections() if s != '*'] == list(config['models'])
+    for name, model in config['models'].items():
+        assert presets[name]['model'] == f'{root}/models/{model["file"]}', name
+
+    port, default = config['service']['port'], config['default_model']
+    opencode = json.loads((LLAMACPP / 'local-llm' / 'opencode' / 'config' / 'opencode' / 'opencode.json').read_bytes())
+    provider = opencode['provider']['llamacpp']
+    assert provider['options']['baseURL'] == f'http://127.0.0.1:{port}/v1'
+    assert list(provider['models']) == list(config['models'])
+    assert opencode['model'] == opencode['small_model'] == f'llamacpp/{default}'
+    claude = (LLAMACPP / 'local-llm' / 'claude-llamacpp.cmd').read_bytes().decode('utf-8')  # keeps its CRLF
+    assert f'set ANTHROPIC_BASE_URL=http://127.0.0.1:{port}\r\n' in claude
+    assert f'set LOCAL_LLM_MODEL={default}\r\n' in claude
+    context = presets['*']['ctx-size']
+    assert f'set LOCAL_LLM_CONTEXT={context}\r\n' in claude
+    assert all(m['limit']['context'] == int(context) for m in provider['models'].values())
+
+    bench = (LLAMACPP / 'bench-llamacpp.ps1').read_text(encoding='ascii')
+    assert f"[string]$LlamaRoot = '{config['machine_root']}'" in bench
+    assert f"[string]$OllamaRoot = '{config['ollama_variant_root']}'" in bench
+    assert f'[int]$LlamaPort = {port}' in bench
+
+    agents = Path('opencode', 'config', 'opencode', 'AGENTS.md')
+    ollama_agents = (REPO / 'windows_server_ollama' / 'local-llm' / agents).read_bytes()
+    assert (LLAMACPP / 'local-llm' / agents).read_bytes() == ollama_agents

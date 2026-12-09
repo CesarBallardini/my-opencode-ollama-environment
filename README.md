@@ -12,7 +12,8 @@ Each kind of machine has its own folder, with its own guide, configuration and p
 | Machine | Folder | Guide |
 | --- | --- | --- |
 | A Windows 11 laptop with one user | `windows11/` | `windows11/README.md` |
-| A Windows Server 2022 with several users (in progress) | `windows_server_ollama/` | `windows_server_ollama/plan-windows-server.md` until its README exists |
+| A Windows Server 2022 or later with several users, one shared Ollama (in progress) | `windows_server_ollama/` | `windows_server_ollama/plan-windows-server.md` until its README exists |
+| The same server, with llama.cpp beside Ollama to compare them (benchmark and manual install) | `windows_server_llamacpp/` | `windows_server_llamacpp/README.md` |
 
 `docs/host-manual-install.md` does the machine part of the Windows Server install by hand, step by step,
 for an administrator who prefers to paste commands. `shared/` holds the code every folder uses. The quality
