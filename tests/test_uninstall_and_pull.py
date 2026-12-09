@@ -6,6 +6,7 @@ import json
 import logging
 import sqlite3
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 import pytest
 from conftest import WINDOWS11, FakeContext, FakeRunner, FakeUserEnv
@@ -14,6 +15,9 @@ import envsetup as es
 import install
 import ollama_pull
 import uninstall
+
+if TYPE_CHECKING:
+    from envtypes import JournalEntryDto
 
 JOURNALED_STEPS = ('ollama-config', 'local-llm', 'shell', 'cloud')
 
@@ -298,3 +302,11 @@ def test_ollama_pull_main(
     assert ollama_pull.main(args) == 0
     assert runner.calls[-1] == [str(ctx.paths.ollama_exe), 'pull', 'x:tag']
     assert isinstance(FakeUserEnv(), es.UserEnv)
+
+
+def test_the_acl_kind_is_reverted_in_the_admin_phase(ctx: FakeContext, tmp_path: Path) -> None:
+    entry: JournalEntryDto = {'kind': 'acl', 'path': str(tmp_path), 'sddl': 'D:PAI(A;OICI;FA;;;SY)'}
+    assert 'acl' in uninstall.ADMIN_KINDS
+    assert uninstall.describe_revert(entry) == f'restore the previous ACL of {tmp_path}'
+    assert uninstall.apply_revert(ctx, entry)
+    assert "SetSecurityDescriptorSddlForm('D:PAI(A;OICI;FA;;;SY)', 'Access')" in ctx.runner.scripts[-1]

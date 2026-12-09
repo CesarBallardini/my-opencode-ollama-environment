@@ -90,8 +90,9 @@ def test_every_kind_the_installer_records_has_a_revert(machine: FakeContext[Fake
     ctx.paths.opencode_cloud_auth.write_text('{}\n', encoding='utf-8')
     run_steps(ctx, STEPS)
     recorded = {entry['kind'] for entry in ctx.journal.entries}
-    # Only the Windows Server installer creates services; tests/test_server_laws.py covers that kind.
-    assert recorded == set(es.JOURNAL_SCHEMAS) - {'service'}
+    # Only the Windows Server installer creates services and replaces the ACL of its root; the server
+    # tests cover those kinds.
+    assert recorded == set(es.JOURNAL_SCHEMAS) - {'service', 'acl'}
     assert 'firewall-rule' in uninstall.ADMIN_KINDS
     assert set(es.JOURNAL_SCHEMAS) >= uninstall.ADMIN_KINDS
 
