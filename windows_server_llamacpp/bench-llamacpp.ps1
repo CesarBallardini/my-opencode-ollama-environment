@@ -6,16 +6,18 @@ Compare llama.cpp with the running Ollama on this server, for the three local mo
 Read-only towards both services: it starts no service and changes no setting. Two sections:
 
   sweep    llama-bench over each GGUF of <LlamaRoot>\models: prompt processing and generation speed for
-           two thread counts and two micro-batch sizes, then once more with --numa distribute. The
-           fastest settings for the prompt size are the ones to give llama-server (manual-install.md,
-           step 7).
+           up to three thread counts (the cores of one NUMA node, all cores, all logical processors) and
+           two micro-batch sizes, then, with more than one NUMA node, once more with --numa distribute.
+           The fastest settings for the prompt size are the ones to give llama-server
+           (manual-install.md, step 7).
   servers  The same chat request, about PromptTokens of real code plus a review instruction, sent to
            Ollama (127.0.0.1:11434) and to llama-server (127.0.0.1:LlamaPort), each model warmed up first,
            then measured twice. A random first line keeps any prompt cache from helping.
 
 Run it from an elevated console: the model files are readable by administrators and the services only.
 Results go to <LlamaRoot>\tmp\bench-<date and time>.csv and to the screen. Run it when nobody else uses
-the models: it refuses to start while the processors are busy, unless -Force is given.
+the models: it watches the processors for a few seconds first, and refuses to start while they are
+busy, naming the busiest processes, unless -Force is given.
 
 .EXAMPLE
 & "$Clone\windows_server_llamacpp\bench-llamacpp.ps1" -Sections sweep -Models qwen3-coder-q4-64k
@@ -56,16 +58,30 @@ $processors = @(Get-CimInstance Win32_Processor)
 $sockets = $processors.Count
 $cores = ($processors | Measure-Object -Property NumberOfCores -Sum).Sum
 $logical = ($processors | Measure-Object -Property NumberOfLogicalProcessors -Sum).Sum
-$perSocket = [int][Math]::Floor($cores / [Math]::Max($sockets, 1))
 $ramGb = [Math]::Round((Get-CimInstance Win32_ComputerSystem).TotalPhysicalMemory / 1GB)
 $numaNodes = @(Get-CimInstance Win32_PerfFormattedData_PerfOS_NUMANodeMemory -ErrorAction SilentlyContinue |
     Where-Object { $_.Name -ne '_Total' }).Count
+if ($numaNodes -lt 1) { $numaNodes = [Math]::Max($sockets, 1) }   # the counter is missing: one node per socket
+$perNode = [int][Math]::Max([Math]::Floor($cores / $numaNodes), 1)
 '{0}; {1} socket(s), {2} cores, {3} logical processors, {4} NUMA node(s), {5} GB of RAM' -f `
     $processors[0].Name.Trim(), $sockets, $cores, $logical, $numaNodes, $ramGb
 
-$load = (Get-CimInstance Win32_Processor | Measure-Object -Property LoadPercentage -Average).Average
+# Five samples a second apart, so that a short spike does not stop the run. The performance classes
+# have the same names on every display language, unlike the Get-Counter paths.
+$samples = 1..5 | ForEach-Object {
+    if ($_ -gt 1) { Start-Sleep -Seconds 1 }
+    (Get-CimInstance Win32_PerfFormattedData_PerfOS_Processor -Filter "Name = '_Total'").PercentProcessorTime
+}
+$load = [int]($samples | Measure-Object -Average).Average
 if ($load -gt 20 -and -not $Force) {
-    throw "the processors are $load% busy: someone is using the models. Run later, or add -Force to measure anyway"
+    Get-CimInstance Win32_PerfFormattedData_PerfProc_Process | Out-Null   # a first reading can be all zeros
+    Start-Sleep -Seconds 1
+    $busiest = Get-CimInstance Win32_PerfFormattedData_PerfProc_Process |
+        Where-Object { $_.Name -ne '_Total' -and $_.Name -ne 'Idle' } |
+        Sort-Object PercentProcessorTime -Descending | Select-Object -First 5 |
+        ForEach-Object { '{0} (pid {1}) {2}%' -f $_.Name, $_.IDProcess, [int]($_.PercentProcessorTime / $logical) }
+    throw ("the processors are $load% busy, mostly: $($busiest -join ', '). " +
+        'Run when nobody uses the models, or add -Force to measure anyway')
 }
 
 $results = New-Object System.Collections.Generic.List[object]
@@ -108,16 +124,16 @@ function Invoke-LlamaBench([string]$File, [string[]]$Arguments) {
 }
 
 if ($Sections -contains 'sweep') {
-    $threads = @($perSocket, $cores) | Sort-Object -Unique
+    $threads = @($perNode, $cores, $logical) | Sort-Object -Unique
     foreach ($m in $Models) {
         $file = Join-Path $LlamaRoot ("models\" + $config.models.$m.file)
         if (-not (Test-Path -LiteralPath $file)) { Write-Warning "$m skipped: $file is missing"; continue }
         "sweep  $m"
         $common = @('-p', "512,$PromptTokens", '-n', "$OutputTokens", '-fa', 'on', '-r', '2')
-        $runs = @(
-            @{ label = ''; args = @('-t', ($threads -join ','), '-ub', '512,2048') },
-            @{ label = ' numa=distribute'; args = @('-t', "$cores", '-ub', '2048', '--numa', 'distribute') }
-        )
+        $runs = @(@{ label = ''; args = @('-t', ($threads -join ','), '-ub', '512,2048') })
+        if ($numaNodes -gt 1) {
+            $runs += @{ label = ' numa=distribute'; args = @('-t', "$cores", '-ub', '2048', '--numa', 'distribute') }
+        }
         foreach ($run in $runs) {
             foreach ($row in (Invoke-LlamaBench $file ($common + $run.args))) {
                 $test = if ([int]$row.n_prompt -gt 0) { "pp$($row.n_prompt)" } else { "tg$($row.n_gen)" }
