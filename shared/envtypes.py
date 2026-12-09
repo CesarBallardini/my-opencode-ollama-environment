@@ -75,6 +75,7 @@ type JournalKind = Literal[
     'auth-key',
     'firewall-rule',
     'service',
+    'acl',
 ]
 
 
@@ -306,6 +307,14 @@ class ServiceEntryDto(JournalEntryBaseDto):
     name: str
 
 
+class AclEntryDto(JournalEntryBaseDto):
+    """The installer replaced the ACL of a directory that existed (Windows Server: machine_root)."""
+
+    kind: Literal['acl']
+    path: str
+    sddl: str  # the previous access part of the security descriptor (D:...)
+
+
 type JournalEntryDto = (
     WingetInstallEntryDto
     | UvPythonInstallEntryDto
@@ -319,6 +328,7 @@ type JournalEntryDto = (
     | AuthKeyEntryDto
     | FirewallRuleEntryDto
     | ServiceEntryDto
+    | AclEntryDto
 )
 
 

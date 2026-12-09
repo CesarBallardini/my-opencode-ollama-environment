@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     import logging
 
     from envtypes import (
+        AclEntryDto,
         AppSettingsEntryDto,
         AuthKeyEntryDto,
         BashrcBlockEntryDto,
@@ -58,7 +59,7 @@ if TYPE_CHECKING:
 
 EXIT_NOTHING_REMOVED = 2
 # The journal kinds that only an elevated process can revert.
-ADMIN_KINDS: frozenset[JournalKind] = frozenset({'firewall-rule', 'service'})
+ADMIN_KINDS: frozenset[JournalKind] = frozenset({'firewall-rule', 'service', 'acl'})
 # The kinds whose revert changes what a running Ollama has read at start-up.
 OLLAMA_RESTART_KINDS: frozenset[JournalKind] = frozenset({'user-env', 'app-settings'})
 
@@ -88,6 +89,11 @@ def revert_service(ctx: es.Context, entry: ServiceEntryDto) -> bool:
     """Stop and delete the service the installer created (only the Windows Server installer creates one)."""
     es.remove_service(ctx.runner, entry['name'])
     return True
+
+
+def revert_acl(ctx: es.Context, entry: AclEntryDto) -> bool:
+    """Restore the previous ACL of the directory (only the Windows Server installer records one)."""
+    return es.revert_acl(entry, ctx.runner)
 
 
 def revert_winget_install(ctx: es.Context, entry: WingetInstallEntryDto) -> bool:
@@ -198,7 +204,7 @@ def revert_auth_key(ctx: es.Context, entry: AuthKeyEntryDto) -> bool:
     return True
 
 
-def describe_revert(entry: JournalEntryDto) -> str:  # noqa: PLR0911  (one return per journal kind)
+def describe_revert(entry: JournalEntryDto) -> str:  # noqa: PLR0911, PLR0912  (one branch per journal kind)
     """A one-line description of how entry is undone. A new journal kind fails type checking here."""
     match entry['kind']:
         case 'firewall-rule':
@@ -225,9 +231,11 @@ def describe_revert(entry: JournalEntryDto) -> str:  # noqa: PLR0911  (one retur
             return f'remove the anthropic entry from {entry["path"]}'
         case 'service':
             return f"stop and delete the service '{entry['name']}'"
+        case 'acl':
+            return f'restore the previous ACL of {entry["path"]}'
 
 
-def apply_revert(ctx: es.Context, entry: JournalEntryDto) -> bool:  # noqa: PLR0911  (one return per journal kind)
+def apply_revert(ctx: es.Context, entry: JournalEntryDto) -> bool:  # noqa: PLR0911, PLR0912  (one branch per journal kind)
     """Undo entry; true when it is done with. A new journal kind fails type checking here."""
     match entry['kind']:
         case 'firewall-rule':
@@ -254,6 +262,8 @@ def apply_revert(ctx: es.Context, entry: JournalEntryDto) -> bool:  # noqa: PLR0
             return revert_auth_key(ctx, entry)
         case 'service':
             return revert_service(ctx, entry)
+        case 'acl':
+            return revert_acl(ctx, entry)
 
 
 # ----------------------------------------------------------------------------- phases

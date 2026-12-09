@@ -41,6 +41,7 @@ if TYPE_CHECKING:
     from collections.abc import Callable
 
     from envtypes import (
+        AclEntryDto,
         AppSettingsState,
         BashrcBlockEntryDto,
         BlockState,
@@ -1069,11 +1070,55 @@ def protect_file(runner: CommandRunner, path: Path, writers: list[str], modifier
     runner.run(['icacls', str(path), '/inheritance:r', '/grant:r', *grants])
 
 
+def protect_root(runner: CommandRunner, path: Path) -> None:
+    """Give the root of a shared install an ACL of its own: only administrators may change it.
+
+    Users and LocalService may list the root itself, and nothing below it through this entry: each
+    directory inside gets its own ACL. Without this, whoever can change the root can rename a protected
+    directory inside it and put one of their own in its place.
+    """
+    grants = [
+        f'*{SID_SYSTEM}:(OI)(CI)F',
+        f'*{SID_ADMINISTRATORS}:(OI)(CI)F',
+        f'*{SID_USERS}:RX',
+        f'*{SID_LOCAL_SERVICE}:RX',
+    ]
+    runner.run(['icacls', str(path), '/inheritance:r', '/grant:r', *grants])
+
+
+def acl_sddl(runner: CommandRunner, path: Path) -> str:
+    """The access part of path's security descriptor (D:...), protection flag included; no owner, no audit."""
+    return runner.powershell(
+        f"(Get-Acl -LiteralPath {ps_quote(str(path))}).GetSecurityDescriptorSddlForm('Access')"
+    ).strip()
+
+
+def revert_acl(entry: AclEntryDto, runner: CommandRunner) -> bool:
+    """Put back the access part of the directory's ACL as it was before the installer changed it.
+
+    Only the access section is written, so the owner and the audit entries stay as they are now.
+    """
+    path = Path(entry['path'])
+    if not path.is_dir():
+        return True
+    runner.powershell(
+        '$s = New-Object System.Security.AccessControl.DirectorySecurity; '
+        f"$s.SetSecurityDescriptorSddlForm({ps_quote(entry['sddl'])}, 'Access'); "
+        f'[System.IO.Directory]::SetAccessControl({ps_quote(str(path))}, $s)'
+    )
+    return True
+
+
 def acl_writer_sids(runner: CommandRunner, path: Path) -> set[str]:
-    """The SIDs that an allow entry on path lets change it (see ACL_WRITE_MASK)."""
+    """The SIDs that an allow entry on path lets change it (see ACL_WRITE_MASK).
+
+    Inherit-only entries are left out: they give nothing on path itself, only on what is created inside
+    it, where they show up as inherited entries.
+    """
     script = (
         f'(Get-Acl -LiteralPath {ps_quote(str(path))}).Access | Where-Object {{ '
-        f"$_.AccessControlType -eq 'Allow' -and (([int64]$_.FileSystemRights) -band {ACL_WRITE_MASK}) }} "
+        f"$_.AccessControlType -eq 'Allow' -and (([int64]$_.FileSystemRights) -band {ACL_WRITE_MASK}) "
+        '-and -not ($_.PropagationFlags -band [System.Security.AccessControl.PropagationFlags]::InheritOnly) } '
         '| ForEach-Object { try { '
         '$_.IdentityReference.Translate([System.Security.Principal.SecurityIdentifier]).Value } '
         'catch { [string]$_.IdentityReference } }'
@@ -1277,6 +1322,7 @@ JOURNAL_SCHEMAS: dict[JournalKind, dict[str, Schema]] = {
     'auth-key': {**_RECORDED, 'path': str},
     'firewall-rule': {**_RECORDED, 'name': str},
     'service': {**_RECORDED, 'name': str},
+    'acl': {**_RECORDED, 'path': str, 'sddl': str},
 }
 # The key that names the changed item: a second change to the same item is not a new record.
 JOURNAL_IDENTITY: dict[JournalKind, str] = {
@@ -1292,6 +1338,7 @@ JOURNAL_IDENTITY: dict[JournalKind, str] = {
     'auth-key': 'path',
     'firewall-rule': 'name',
     'service': 'name',
+    'acl': 'path',
 }
 
 

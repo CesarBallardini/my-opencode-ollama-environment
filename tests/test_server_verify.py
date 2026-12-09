@@ -164,7 +164,7 @@ def test_folders_above_the_root_that_users_can_rename_are_a_warning(
     server: si.ServerContext, runner: FakeRunner, tmp_path: Path
 ) -> None:
     assert statuses(sv.check_parent_folders(server)) == ['PASS']
-    writers = [es.SID_SYSTEM, es.SID_ADMINISTRATORS, si.SID_TRUSTED_INSTALLER, si.SID_CREATOR_OWNER]
+    writers = [es.SID_SYSTEM, es.SID_ADMINISTRATORS, si.SID_TRUSTED_INSTALLER]
     runner.answer_powershell(
         lambda script: 'Get-Acl' in script and es.ps_quote(str(tmp_path)) in script,
         '\n'.join([*writers, es.SID_USERS, UNKNOWN_SID]) + '\n',

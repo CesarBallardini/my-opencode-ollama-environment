@@ -5,8 +5,9 @@ cited below as "the Windows 11 plan") are the starting point; this document reco
 
 ## Next step
 
-Branch `feat/windows-server`, pull request #9; the user commits. Pick up at the first unticked step. Each
-step can be finished and checked on its own; tick it here when it is done.
+Pull request #9 (`feat/windows-server`) is merged; each step now gets a branch of its own from `main`, and
+the user commits. Pick up at the first unticked step. Each step can be finished and checked on its own;
+tick it here when it is done.
 
 1. [x] **Bring `windows_server_ollama/` under the gates.** Done 2026-12-07.
    - `windows_server_ollama/server_install.py` is in ruff's `src`, and in pyright (`include`, `strict`,
@@ -17,27 +18,23 @@ step can be finished and checked on its own; tick it here when it is done.
    - ruff, ruff format and bandit are clean, and the 175 tests pass.
    - pyright and pyrefly reported one error, `import server_verify` in `server_install.main`, until step 3
      cleared it.
-2. [ ] **Protect `machine_root` itself, and check the folders above it, in `server_install.py`.** Found on
-   2026-12-07 on the target server: the root inherits `BUILTIN\Users:(OI)(CI)(F)` from
-   `E:\projects\production`. Full control of the root lets any user rename a protected folder inside it (say
-   `proxy`), create their own in its place, and have the LocalService services run it. The guide
-   `docs/host-manual-install.md` already does all of this by hand.
-   - `es.ACL_WRITE_MASK` now includes FILE_DELETE_CHILD (`0x40`). Done.
-   - `es.acl_writer_sids` ignores inherit-only entries (`CREATOR OWNER` on `(IO)`).
-   - `do_directories` gives the root an ACL of its own: SYSTEM and Administrators `(OI)(CI)F`, and Users and
-     LocalService `RX` on the root alone. `check_directories` reports any other writer of the root.
-   - A root that existed before the install gets its previous ACL recorded, as SDDL, in a new journal kind
-     `acl`, and the uninstaller puts it back. Follow the four steps of "Recording a new kind of change" in
-     `CLAUDE.md`.
-   - Done (2026-12-07, with step 3): `parent_writer_problems` reports every folder above the root, the
-     drive included, that grants write, delete or delete-child rights to anyone but SYSTEM, Administrators,
-     TrustedInstaller and CREATOR OWNER. The preflight logs it as WARN, and `server_verify.py` reports it.
-     On the target server, `E:\projects` and `E:\projects\production` give `BUILTIN\Users` inherited full
-     control; that risk is accepted (S10), so it is a WARN pointing to section 17 of
-     `docs/host-manual-install.md`, not a stop. Once inherit-only entries are ignored, CREATOR OWNER can
-     leave `PARENT_WRITERS`.
+2. [x] **Protect `machine_root` itself, and check the folders above it, in `server_install.py`.** Done
+   2026-12-09. Found on 2026-12-07 on the target server: the root inherited `BUILTIN\Users:(OI)(CI)(F)`
+   from `E:\projects\production`, and full control of the root lets any user rename a protected folder
+   inside it (say `proxy`), create their own in its place, and have the LocalService services run it.
+   - `es.ACL_WRITE_MASK` includes FILE_DELETE_CHILD (`0x40`), and `es.acl_writer_sids` ignores
+     inherit-only entries, so CREATOR OWNER left `PARENT_WRITERS`.
+   - `do_directories` gives the root an ACL of its own through `es.protect_root`: SYSTEM and
+     Administrators `(OI)(CI)F`, Users and LocalService `RX` on the root alone, as step 3 of
+     `docs/host-manual-install.md` does by hand. `check_directories` reports any other writer of the
+     root, so `server_verify.py` does too.
+   - A root that existed and that others could change gets its previous ACL recorded first, in the new
+     journal kind `acl` (the access part of its SDDL); `es.revert_acl` writes it back.
+     `windows11/uninstall.py` handles the kind, and `server_uninstall.py` will (step 4).
+   - `parent_writer_problems` reports every folder above the root, the drive included, that anyone
+     but SYSTEM, Administrators and TrustedInstaller can change: a WARN pointing to section 17 of the
+     guide, since that risk is accepted on the target server (S10).
    - On the target server the root already has this ACL, set by hand in step 3 of the guide.
-   - Update sections 3, 4.3, 5 and 8 of this plan.
 3. [x] **Write `windows_server_ollama/server_verify.py`** with `run_checks(ctx, scope) -> int`. Done 2026-12-07,
    before step 2, because CI failed on its missing import. Section 4.5 lists the checks;
    `tests/test_server_verify.py` covers them (12 tests, the module at 100 %). Still to do in step 5: the
@@ -76,7 +73,7 @@ Status on 2026-12-08:
   models (S12, S14), every folder confidential (S15), and the `bin` wrapper fix on both platforms (a
   `findstr` search string ending in `\"` never matched any confidential root). The folder is renamed
   `windows_server_ollama/`, to make room for `windows_server_llamacpp/`.
-- All gates pass; 193 tests, coverage 89 %.
+- All gates pass; 200 tests, coverage 90 % (2026-12-09, with step 2).
 - The target server is installed by hand from `docs/host-manual-install.md` through step 14; one user's
   `install-user.cmd` ran, with 11 PASS. The new models and the fixed wrappers reach it through section 18
   of the guide.
@@ -147,6 +144,7 @@ ACLs, set with `icacls /inheritance:r` and SIDs, so they hold on a localised Win
 | Directory | Full control | Modify | Read and execute |
 |---|---|---|---|
 | `ollama`, `nssm`, `python`, `bin`, `proxy`, `installer` | SYSTEM, Administrators | | Users, LocalService |
+| `<root>` itself | SYSTEM, Administrators | | Users, LocalService, on the root alone |
 | `data`, `data\tmp`, `logs` | SYSTEM, Administrators | LocalService | |
 | `state`, `tmp` | SYSTEM, Administrators | | |
 | `proxy\egress.log` (the file) | SYSTEM, Administrators | LocalService | |
@@ -209,7 +207,9 @@ Machine scope, each a stop:
 - `machine_root` is absolute and lies on a fixed local drive (`GetDriveTypeW` = 3): a service starting
   at boot cannot wait for a network or removable drive.
 - The program does not run from under `machine_root`: the machine scope runs from a clone.
-- No directory of section 3 exists unless the machine journal recorded it.
+- No directory of section 3 exists unless the machine journal recorded it. A root that exists is fine:
+  the `directories` step replaces its ACL when anyone but SYSTEM and Administrators can change it, and
+  records the previous one (section 5).
 - `uv` is on PATH while the shared Python is missing.
 - On a first install: the download hosts answer, and the root's drive has `minimum_free_gb` free
   (`minimum_free_gb_with_optional` with the optional models). Later runs only warn about space.
@@ -217,7 +217,7 @@ Machine scope, each a stop:
 Warnings: a firewall profile that is off, and a profile whose Group Policy sets
 `AllowLocalFirewallRules` to false (`Get-NetFirewallProfile -PolicyStore ActiveStore`); either way the
 block rules exist but do nothing. And every folder above the root, the drive included, that someone other
-than SYSTEM, Administrators, TrustedInstaller or CREATOR OWNER can change (S10). Verification reports the
+than SYSTEM, Administrators or TrustedInstaller can change, inherit-only entries aside (S10). Verification reports the
 first two as WARN and FAIL, and the third as WARN (section 4.5).
 
 User scope: the two binaries exist under `<root>\bin` (stop), the process runs as the session user
@@ -300,6 +300,7 @@ newest-first revert are those of the Windows 11 plan, section 2.9.
 | `dir-created` (tree false) | machine | `directories`: the topmost missing parent of `<root>` | removed once empty, after the state directory |
 | `dir-created` (tree true) | machine | `directories`: each directory of section 3 except `state` | deleted whole |
 | `service` | machine | `services` | `sc.exe stop`, wait up to 30 seconds, `sc.exe delete` |
+| `acl` | machine | `directories`: a `<root>` that existed and that others could change, before the directories inside it | write the previous access part of its ACL back |
 | `model` | machine | `models` | `ollama rm`, unless `--keep-models` |
 | `firewall-rule` | machine | `firewall` | `Remove-NetFirewallRule` |
 | `dir-created`, `file` | user | `local-llm` | as on Windows 11 |
@@ -357,9 +358,8 @@ outcomes (`OutcomeDto`, `report_outcomes`, the proxy probes, `journal_outcome`).
 - No `machine-dir` journal kind. The directories are recorded as `dir-created` trees, and their ACL is not
   restored, because the installer only sets ACLs on directories it created (the preflight refuses existing
   ones). Uninstalling deletes those directories, and their ACLs with them.
-- The code does not protect `machine_root` itself yet, against the approved plan. That leaves the protected
-  folders open to renaming (step 2 of "Next step", which also brings back the `acl` journal kind for a root
-  that existed before).
+- The `acl` journal kind is recorded only for `machine_root`, and only the access part of its security
+  descriptor (no owner, no audit entries), which is what the installer changes.
 - Services are removed with `sc.exe`, not `nssm remove`, so an uninstall works when `nssm.exe` is already
   gone.
 - The shared templates stay in each platform folder (S9) instead of moving to `shared/local-llm/`.

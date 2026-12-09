@@ -28,6 +28,8 @@ import verify
 if TYPE_CHECKING:
     from pathlib import Path
 
+    from envtypes import AclEntryDto
+
 pytestmark = pytest.mark.integration
 
 LOG = logging.getLogger('integration')
@@ -125,6 +127,28 @@ def test_acl_round_trip_restricts_a_broadly_readable_file(runner: es.Runner, tmp
     es.restrict_acl(runner, secrets, os.environ['USERNAME'])
     assert es.broad_acl_entries(es.acl_sids(runner, secrets)) == []
     assert secrets.read_text(encoding='utf-8') == 'ANTHROPIC_API_KEY=\n'
+
+
+def dacl_entries(sddl: str) -> tuple[bool, str]:
+    """Whether the DACL is protected from inheritance, and its entries: the SDDL without its other flags."""
+    flags, _, entries = sddl.partition('(')
+    return 'P' in flags, '(' + entries
+
+
+def test_inherit_only_entries_are_not_writers_and_a_recorded_acl_comes_back(runner: es.Runner, tmp_path: Path) -> None:
+    folder = tmp_path / "O'Neil root"
+    folder.mkdir()
+    before = es.acl_sddl(runner, folder)
+    assert before.startswith('D:')
+    runner.run(['icacls', str(folder), '/grant', f'*{es.SID_USERS}:(OI)(CI)(IO)F'])
+    assert es.SID_USERS not in es.acl_writer_sids(runner, folder)
+    runner.run(['icacls', str(folder), '/grant:r', f'*{es.SID_USERS}:F'])
+    assert es.SID_USERS in es.acl_writer_sids(runner, folder)
+    entry: AclEntryDto = {'kind': 'acl', 'path': str(folder), 'sddl': before}
+    assert es.revert_acl(entry, runner)
+    # Windows marks a DACL it writes as auto-inherited (AI); the entries and protection must be the same.
+    assert dacl_entries(es.acl_sddl(runner, folder)) == dacl_entries(before)
+    assert es.SID_USERS not in es.acl_writer_sids(runner, folder)
 
 
 def test_the_egress_proxy_template_refuses_a_denied_host(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:

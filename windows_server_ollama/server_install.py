@@ -83,10 +83,10 @@ INSTALLER_EXCLUDED = ('logs', '__pycache__')
 # The files of the egress proxy, in this folder's machine/ directory.
 PROXY_FILES = ('egress_proxy.py', 'egress-denylist.txt')
 SID_TRUSTED_INSTALLER = 'S-1-5-80-956008885-3418522649-1831038044-1853292631-2271478464'
-# CREATOR OWNER holds its rights on an inherit-only entry: they go to whoever creates a child, not to it.
-SID_CREATOR_OWNER = 'S-1-3-0'
 # Who may change a folder above machine_root without letting anyone else rename it away.
-PARENT_WRITERS = frozenset({es.SID_SYSTEM, es.SID_ADMINISTRATORS, SID_TRUSTED_INSTALLER, SID_CREATOR_OWNER})
+PARENT_WRITERS = frozenset({es.SID_SYSTEM, es.SID_ADMINISTRATORS, SID_TRUSTED_INSTALLER})
+# Who may change machine_root itself (es.protect_root).
+ROOT_WRITERS = frozenset({es.SID_SYSTEM, es.SID_ADMINISTRATORS})
 # Names for the broad SIDs a report is likely to show.
 SID_NAMES = {
     es.SID_USERS: r'BUILTIN\Users',
@@ -490,6 +490,11 @@ def ensure_user_dir(ctx: ServerContext, path: Path) -> None:
 def check_directories(ctx: ServerContext) -> list[str]:
     """Pending: machine directories to create, and those whose ACL lets anyone else change them."""
     pending: list[str] = []
+    root = ctx.machine.root
+    if root.is_dir():
+        extra = es.acl_writer_sids(ctx.runner, root) - ROOT_WRITERS
+        if extra:
+            pending.append(f'restrict the ACL of {root} (also writable by {", ".join(sorted(extra))})')
     for path, owned in ctx.machine.owned_dirs.items():
         if not path.is_dir():
             pending.append(f'create {path}')
@@ -506,7 +511,10 @@ def do_directories(ctx: ServerContext) -> None:
     """Create machine_root and its directories, each with its own ACL, recording what was created.
 
     The state directory, which holds the journal itself, is created first and never recorded: the
-    uninstaller removes it last, once the journal is empty.
+    uninstaller removes it last, once the journal is empty. Then the root: only administrators may
+    change it, or anyone could rename a directory inside it and put their own in its place. A root that
+    existed has its previous ACL recorded before any directory inside it, so the uninstaller, which
+    works newest first, deletes those directories and then restores it.
     """
     machine = ctx.machine
     top = machine.root
@@ -515,8 +523,15 @@ def do_directories(ctx: ServerContext) -> None:
     root_existed = machine.root.exists()
     machine.state_dir.mkdir(parents=True, exist_ok=True)
     es.protect_dir(ctx.runner, machine.state_dir, [es.SID_SYSTEM, es.SID_ADMINISTRATORS], [])
-    if not root_existed and not ctx.journal.covers_path(top):
-        ctx.journal.add({'kind': 'dir-created', 'path': str(top), 'tree': False})
+    if not root_existed:
+        es.protect_root(ctx.runner, machine.root)
+        if not ctx.journal.covers_path(top):
+            ctx.journal.add({'kind': 'dir-created', 'path': str(top), 'tree': False})
+    elif es.acl_writer_sids(ctx.runner, machine.root) - ROOT_WRITERS:
+        ctx.log.info('  restricting the ACL of %s', machine.root)
+        sddl = es.acl_sddl(ctx.runner, machine.root)
+        ctx.journal.add_once({'kind': 'acl', 'path': str(machine.root), 'sddl': sddl})
+        es.protect_root(ctx.runner, machine.root)
     for path, owned in machine.owned_dirs.items():
         created = not path.is_dir()
         if created:

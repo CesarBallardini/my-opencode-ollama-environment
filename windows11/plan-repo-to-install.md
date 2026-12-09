@@ -288,6 +288,7 @@ installed; so must an existing `~/local-llm`, existing variables, models and rul
   | `auth-key` | step 10, when `auth.json` existed | remove the `anthropic` entry, unless its key no longer matches `secrets.env` |
   | `firewall-rule` | step 11 | `Remove-NetFirewallRule` (admin phase, elevated once) |
   | `service` | never here: only the Windows Server installer (`windows_server_ollama/`) creates services | stop and delete the service with `sc.exe` (admin phase) |
+  | `acl` (with `sddl`) | never here: only the Windows Server installer records it, for a `machine_root` that existed and that others could change | write the previous access part of the ACL back (admin phase) |
 
 - `uninstall.cmd` lists the reverts; `--yes` applies them, drops each reverted entry from the journal at
   once and deletes the file when nothing is left, so an interrupted uninstall resumes. An empty or absent
