@@ -246,8 +246,11 @@ def test_the_wrappers_choose_the_local_profile_inside_a_confidential_root(
     assert 'local profile probe' in run_profile_wrapper(wrapper, home, look_alike)
 
 
-@pytest.mark.parametrize('script', sorted((REPO / 'tests' / 'e2e').glob('*.ps1')), ids=lambda path: path.name)
-def test_the_end_to_end_scripts_parse_and_stay_ascii(runner: es.Runner, script: Path) -> None:
+POWERSHELL_SCRIPTS = sorted([*(REPO / 'tests' / 'e2e').glob('*.ps1'), *REPO.glob('windows_server_*/*.ps1')])
+
+
+@pytest.mark.parametrize('script', POWERSHELL_SCRIPTS, ids=lambda path: path.name)
+def test_the_powershell_scripts_parse_and_stay_ascii(runner: es.Runner, script: Path) -> None:
     # Windows PowerShell 5.1 reads a file without a byte order mark in the ANSI code page.
     script.read_text(encoding='ascii')
     parser = '[System.Management.Automation.Language.Parser]::ParseFile'
