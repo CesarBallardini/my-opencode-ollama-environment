@@ -169,9 +169,11 @@ three `model =` lines to match.
 
 ## 7. Benchmark: the best settings for this processor
 
-`llama-bench` measures each model with two thread counts (the cores of one socket, and all cores) and two
-micro-batch sizes, then once more with the memory spread over the NUMA nodes. Run it before the service exists, while
-nobody uses Ollama; it takes about half an hour for the three models.
+`llama-bench` measures each model with up to three thread counts (the cores of one NUMA node, all cores, and all
+logical processors) and two micro-batch sizes. On a machine with more than one NUMA node it runs once more with the
+memory spread over the nodes. Run it before the service exists, while nobody uses Ollama; it takes about half an hour
+for the three models. It watches the processors for five seconds first, and does not start while they are more than
+20 % busy: it names the busiest processes instead. `-Force` measures anyway, with numbers that are then too low.
 
 ```powershell
 & "$Clone\windows_server_llamacpp\bench-llamacpp.ps1" -Sections sweep
@@ -185,7 +187,7 @@ tokens: reading the code under review is most of the time a review takes. Put th
 of `$Root\config\models.ini`, for example:
 
 ```ini
-threads = 32
+threads = 16
 ubatch-size = 2048
 batch-size = 2048
 numa = distribute
